@@ -135,9 +135,10 @@ fn open_studio_window(app: tauri::AppHandle, instance_id: Option<String>) -> Res
         return Ok(());
     }
 
-    let url = WebviewUrl::App("index.html#/studio".into());
+    let url = WebviewUrl::App("index.html".into());
     WebviewWindowBuilder::new(&app, "studio", url)
         .title("Halo Deck — Widget Studio")
+        .initialization_script("window.__HALO_ROUTE__ = '/studio';")
         .inner_size(1360.0, 860.0)
         .min_inner_size(1040.0, 680.0)
         .decorations(true)
@@ -155,22 +156,34 @@ fn open_widget_window(
     app: tauri::AppHandle,
     instance_id: String,
     bounds: Option<DesktopBounds>,
+    layer: Option<String>,
+    locked: Option<bool>,
 ) -> Result<(), String> {
     let label = sanitize_widget_label(&instance_id);
+    let layer_str = layer.unwrap_or_else(|| "desktop".to_string());
+    let is_locked = locked.unwrap_or(false);
+
     if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.set_resizable(!is_locked);
         let _ = existing.show();
-        let _ = desktop_pin::pin_widget_window(&existing);
+        let _ = desktop_pin::apply_widget_layer(&existing, &layer_str);
         return Ok(());
     }
 
-    let route = format!("index.html#/widget/{instance_id}");
-    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(route.into()))
+    let route = format!("/widget/{instance_id}");
+    let init_script = format!(
+        "window.__HALO_ROUTE__ = {};",
+        serde_json::to_string(&route).unwrap_or_else(|_| "\"/\"".to_string())
+    );
+    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title("Halo Deck Widget")
+        .initialization_script(&init_script)
         .decorations(false)
         .transparent(true)
         .skip_taskbar(true)
-        .always_on_bottom(true)
-        .resizable(true);
+        .always_on_bottom(layer_str == "desktop")
+        .always_on_top(layer_str == "always-on-top")
+        .resizable(!is_locked);
 
     if let Some(b) = bounds {
         builder = builder
@@ -183,7 +196,7 @@ fn open_widget_window(
     let win = builder
         .build()
         .map_err(|e| format!("Failed to create desktop widget window: {e}"))?;
-    let _ = desktop_pin::pin_widget_window(&win);
+    let _ = desktop_pin::apply_widget_layer(&win, &layer_str);
     Ok(())
 }
 
@@ -197,10 +210,89 @@ fn close_widget_window(app: tauri::AppHandle, instance_id: String) -> Result<(),
 }
 
 #[tauri::command]
-fn pin_widget_to_desktop(app: tauri::AppHandle, label: String) -> Result<(), String> {
+fn pin_widget_to_desktop(app: tauri::AppHandle, label: String, layer: Option<String>) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(&label) {
-        desktop_pin::pin_widget_window(&win)?;
+        desktop_pin::apply_widget_layer(&win, layer.as_deref().unwrap_or("desktop"))?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_widget_window_layer(
+    app: tauri::AppHandle,
+    instance_id: String,
+    layer: String,
+) -> Result<(), String> {
+    let label = sanitize_widget_label(&instance_id);
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.set_always_on_top(layer == "always-on-top");
+        let _ = win.set_always_on_bottom(layer == "desktop");
+        desktop_pin::apply_widget_layer(&win, &layer)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_widget_window_locked(
+    app: tauri::AppHandle,
+    instance_id: String,
+    locked: bool,
+) -> Result<(), String> {
+    let label = sanitize_widget_label(&instance_id);
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.set_resizable(!locked);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn show_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.unminimize();
+        let _ = main_win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn save_and_run_installer(
+    app: tauri::AppHandle,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    let clean_name = file_name.trim();
+    if !clean_name.ends_with(".exe")
+        || clean_name.contains('\\')
+        || clean_name.contains('/')
+        || clean_name.contains("..")
+    {
+        return Err("Nombre de instalador no válido".to_string());
+    }
+    let dest = std::env::temp_dir().join(clean_name);
+    std::fs::write(&dest, &bytes).map_err(|e| format!("Error al guardar instalador: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let path_str = dest.to_string_lossy().to_string();
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path_str])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("No se pudo iniciar el instalador: {e}"))?;
+    }
+
+    app.exit(0);
     Ok(())
 }
 
@@ -231,12 +323,26 @@ fn launch_target(target: String) -> Result<(), String> {
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open_dashboard =
-        MenuItem::with_id(app, "open_dashboard", "Abrir Edge Dashboard", true, None::<&str>)?;
     let open_studio =
         MenuItem::with_id(app, "open_studio", "Abrir Widget Studio", true, None::<&str>)?;
+    let open_dashboard =
+        MenuItem::with_id(app, "open_dashboard", "Abrir Edge Dashboard", true, None::<&str>)?;
     let toggle_edit =
         MenuItem::with_id(app, "toggle_edit", "Alternar Modo Edición", true, None::<&str>)?;
+    let toggle_lock_all = MenuItem::with_id(
+        app,
+        "toggle_lock_all",
+        "Bloquear / Desbloquear todos los widgets",
+        true,
+        None::<&str>,
+    )?;
+    let check_updates = MenuItem::with_id(
+        app,
+        "check_updates",
+        "Buscar actualizaciones",
+        true,
+        None::<&str>,
+    )?;
     let toggle_autostart =
         MenuItem::with_id(app, "toggle_autostart", "Iniciar con Windows", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
@@ -245,9 +351,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &open_dashboard,
             &open_studio,
+            &open_dashboard,
             &toggle_edit,
+            &toggle_lock_all,
+            &check_updates,
             &toggle_autostart,
             &sep,
             &quit_item,
@@ -259,6 +367,9 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .tooltip("Halo Deck")
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
+            "open_studio" => {
+                let _ = open_studio_window(app.clone(), None);
+            }
             "open_dashboard" => {
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.show();
@@ -266,14 +377,18 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                     let _ = main_win.set_focus();
                 }
             }
-            "open_studio" => {
-                let _ = open_studio_window(app.clone(), None);
-            }
             "toggle_edit" => {
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.show();
                     let _ = main_win.emit("halo-toggle-edit", ());
                 }
+            }
+            "toggle_lock_all" => {
+                let _ = app.emit("halo-toggle-lock-all", ());
+            }
+            "check_updates" => {
+                let _ = open_studio_window(app.clone(), None);
+                let _ = app.emit("halo-check-updates", ());
             }
             "toggle_autostart" => {
                 let manager = app.autolaunch();
@@ -297,12 +412,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                let app = tray.app_handle();
-                if let Some(main_win) = app.get_webview_window("main") {
-                    let _ = main_win.show();
-                    let _ = main_win.unminimize();
-                    let _ = main_win.set_focus();
-                }
+                let _ = open_studio_window(tray.app_handle().clone(), None);
             }
         });
 
@@ -353,6 +463,11 @@ pub fn run() {
             open_widget_window,
             close_widget_window,
             pin_widget_to_desktop,
+            set_widget_window_layer,
+            set_widget_window_locked,
+            show_main_window,
+            hide_main_window,
+            save_and_run_installer,
             launch_target,
         ])
         .run(tauri::generate_context!())

@@ -40,6 +40,7 @@ export function Dashboard() {
   const updateWidgetLayout = useHaloStore((s) => s.updateWidgetLayout);
   const setMonitor = useHaloStore((s) => s.setMonitor);
   const setResolutionPreset = useHaloStore((s) => s.setResolutionPreset);
+  const setAppMode = useHaloStore((s) => s.setAppMode);
 
   const profile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const pages = profile?.pages ?? [{ id: 'page-1', name: 'Principal' }];
@@ -111,8 +112,12 @@ export function Dashboard() {
 
   const pageWidgets = useMemo(() => {
     if (!profile || !currentPage) return [];
+    const mode = profile.appMode ?? 'desktop';
     return widgets.filter(
-      (w) => w.enabled && !w.poppedOut && w.pageId === currentPage.id
+      (w) =>
+        w.enabled &&
+        w.pageId === currentPage.id &&
+        (mode !== 'hybrid' || !w.poppedOut)
     );
   }, [widgets, profile, currentPage]);
 
@@ -410,6 +415,18 @@ export function Dashboard() {
                     ))}
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSystemMenu(false);
+                    void setAppMode('desktop');
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-left text-sky-200 hover:bg-sky-500/20"
+                >
+                  <span>Usar widgets sueltos en escritorio</span>
+                  <span className="text-[10px] font-semibold">Escritorio</span>
+                </button>
 
                 <button
                   type="button"

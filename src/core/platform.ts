@@ -4,6 +4,7 @@ import type {
   MediaSession,
   MonitorInfo,
   SystemMetrics,
+  WindowLayer,
 } from './types.ts';
 
 export const isTauri =
@@ -428,12 +429,19 @@ export const platform = {
       }
       window.location.hash = '#/studio';
     },
-    async openDesktopWidget(instanceId: string, bounds?: DesktopBounds): Promise<void> {
+    async openDesktopWidget(
+      instanceId: string,
+      bounds?: DesktopBounds,
+      layer: WindowLayer = 'desktop',
+      locked = false
+    ): Promise<void> {
       if (isTauri) {
         const { invoke } = await import('@tauri-apps/api/core');
         await invoke('open_widget_window', {
           instanceId,
           bounds: bounds ?? null,
+          layer,
+          locked,
         });
         return;
       }
@@ -451,10 +459,40 @@ export const platform = {
         await invoke('close_widget_window', { instanceId });
       }
     },
-    async pinWidgetToDesktop(label: string): Promise<void> {
+    async pinWidgetToDesktop(label: string, layer: WindowLayer = 'desktop'): Promise<void> {
       if (isTauri) {
         const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('pin_widget_to_desktop', { label });
+        await invoke('pin_widget_to_desktop', { label, layer });
+      }
+    },
+    async setWidgetLayer(instanceId: string, layer: WindowLayer): Promise<void> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('set_widget_window_layer', { instanceId, layer });
+      }
+    },
+    async setWidgetLocked(instanceId: string, locked: boolean): Promise<void> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('set_widget_window_locked', { instanceId, locked });
+      }
+    },
+    async showMainWindow(): Promise<void> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('show_main_window');
+      }
+    },
+    async hideMainWindow(): Promise<void> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('hide_main_window');
+      }
+    },
+    async saveAndRunInstaller(fileName: string, bytes: number[]): Promise<void> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('save_and_run_installer', { fileName, bytes });
       }
     },
     async listMonitors(): Promise<MonitorInfo[]> {

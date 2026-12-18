@@ -45,8 +45,15 @@ class HaloErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
   }
 }
 
-function parseRoute(hash: string): { kind: 'dashboard' | 'studio' | 'widget'; instanceId?: string } {
-  const cleaned = hash.replace(/^#/, '');
+function getInitialRouteString(): string {
+  if (typeof window === 'undefined') return '#/';
+  const injected = (window as unknown as { __HALO_ROUTE__?: string }).__HALO_ROUTE__;
+  if (injected) return injected;
+  return window.location.hash || '#/';
+}
+
+function parseRoute(routeStr: string): { kind: 'dashboard' | 'studio' | 'widget'; instanceId?: string } {
+  const cleaned = routeStr.replace(/^#/, '');
   if (cleaned.startsWith('/studio')) {
     return { kind: 'studio' };
   }
@@ -63,10 +70,9 @@ export default function App() {
   const hydrate = useHaloStore((s) => s.hydrate);
   const hydrated = useHaloStore((s) => s.hydrated);
   const setEditMode = useHaloStore((s) => s.setEditMode);
+  const toggleLockAll = useHaloStore((s) => s.toggleLockAll);
 
-  const [hash, setHash] = useState<string>(() =>
-    typeof window !== 'undefined' ? window.location.hash : '#/'
-  );
+  const [routeStr, setRouteStr] = useState<string>(() => getInitialRouteString());
   const [, setRegistryTick] = useState(0);
 
   useEffect(() => {
@@ -80,20 +86,26 @@ export default function App() {
       setRegistryTick((t) => t + 1);
     });
 
-    const onHashChange = () => setHash(window.location.hash);
+    const onHashChange = () => {
+      const injected = (window as unknown as { __HALO_ROUTE__?: string }).__HALO_ROUTE__;
+      if (!injected) {
+        setRouteStr(window.location.hash || '#/');
+      }
+    };
     window.addEventListener('hashchange', onHashChange);
 
     let unlistenToggleEdit: (() => void) | null = null;
+    let unlistenToggleLock: (() => void) | null = null;
     if (isTauri) {
       import('@tauri-apps/api/event')
-        .then(({ listen }) =>
-          listen('halo-toggle-edit', () => {
+        .then(async ({ listen }) => {
+          unlistenToggleEdit = await listen('halo-toggle-edit', () => {
             const current = useHaloStore.getState().editMode;
             setEditMode(!current);
-          })
-        )
-        .then((fn) => {
-          unlistenToggleEdit = fn;
+          });
+          unlistenToggleLock = await listen('halo-toggle-lock-all', () => {
+            void toggleLockAll();
+          });
         })
         .catch(() => {});
     }
@@ -103,8 +115,30 @@ export default function App() {
       unsubscribeReg();
       window.removeEventListener('hashchange', onHashChange);
       if (unlistenToggleEdit) unlistenToggleEdit();
+      if (unlistenToggleLock) unlistenToggleLock();
     };
-  }, [hydrate, setEditMode]);
+  }, [hydrate, setEditMode, toggleLockAll]);
+
+  useEffect(() => {
+    if (!hydrated || !isTauri) return;
+    const route = parseRoute(routeStr);
+    if (route.kind !== 'dashboard') return;
+
+    const state = useHaloStore.getState();
+    const profile =
+      state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    const mode = profile?.appMode ?? 'desktop';
+
+    if (mode === 'desktop') {
+      void platform.windows.hideMainWindow();
+      void state.syncDesktopWindows();
+    } else if (mode === 'hybrid') {
+      void platform.windows.showMainWindow();
+      void state.syncDesktopWindows();
+    } else {
+      void platform.windows.showMainWindow();
+    }
+  }, [hydrated, routeStr]);
 
   if (!hydrated) {
     return (
@@ -114,7 +148,7 @@ export default function App() {
     );
   }
 
-  const route = parseRoute(hash);
+  const route = parseRoute(routeStr);
   let content: ReactNode;
   if (route.kind === 'studio') {
     content = <WidgetStudio />;

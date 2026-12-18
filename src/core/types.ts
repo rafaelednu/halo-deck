@@ -65,6 +65,21 @@ export interface DesktopBounds {
   height: number;
 }
 
+export type AppMode = 'desktop' | 'dashboard' | 'hybrid';
+export type WindowLayer = 'desktop' | 'normal' | 'always-on-top';
+export type WidgetLayerSetting = 'inherit' | WindowLayer;
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  fileName: string | null;
+  notes: string;
+  publishedAt: string;
+  hasUpdate: boolean;
+}
+
 export interface WidgetInstance {
   instanceId: string;
   widgetId: string;
@@ -83,6 +98,8 @@ export interface WidgetInstance {
   customCss?: string;
   poppedOut: boolean;
   desktopBounds?: DesktopBounds;
+  layer?: WidgetLayerSetting;
+  locked?: boolean;
 }
 
 export interface WidgetComponentProps {
@@ -129,6 +146,8 @@ export interface DashboardProfile {
   name: string;
   monitorId: string;
   resolutionPreset: ResolutionPreset;
+  appMode?: AppMode;
+  globalWidgetLayer?: WindowLayer;
   themePresetId: string;
   globalTheme: ThemeTokens;
   pages: DashboardPage[];

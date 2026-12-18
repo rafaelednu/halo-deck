@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpCircle,
   Code2,
   Copy,
   Download,
@@ -9,10 +10,12 @@ import {
   EyeOff,
   FolderUp,
   Layers,
+  Lock,
   Monitor,
   Palette,
   PinOff,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -20,20 +23,26 @@ import {
   Sliders,
   Sparkles,
   Trash2,
+  Unlock,
   Upload,
 } from 'lucide-react';
 import { WidgetCard } from '../app/WidgetCard.tsx';
 import { SecretPromptModal } from '../app/SecretPromptModal.tsx';
 import { isTauri, platform } from '../core/platform.ts';
 import { getWidgetDefinition, getWidgetsByCategory } from '../core/registry.ts';
-import { useHaloStore } from '../core/store.ts';
+import { resolveWidgetLayer, useHaloStore } from '../core/store.ts';
 import { FONT_FAMILY_OPTIONS, resolveWidgetTheme } from '../core/theme.ts';
+import { checkForUpdates, downloadAndInstallUpdate } from '../core/updater.ts';
 import type {
+  AppMode,
   MonitorInfo,
   SettingsField,
   ThemeTokens,
+  UpdateInfo,
   WidgetCategory,
+  WidgetLayerSetting,
   WidgetVisibilityOptions,
+  WindowLayer,
 } from '../core/types.ts';
 import { exportLayout, importLayout, installWidgetPack } from '../sdk/index.ts';
 
@@ -70,6 +79,13 @@ export function WidgetStudio() {
   const updateWidgetCustomCss = useHaloStore((s) => s.updateWidgetCustomCss);
   const popOutWidget = useHaloStore((s) => s.popOutWidget);
   const dockWidget = useHaloStore((s) => s.dockWidget);
+  const updateDesktopBounds = useHaloStore((s) => s.updateDesktopBounds);
+  const setWidgetLayer = useHaloStore((s) => s.setWidgetLayer);
+  const setWidgetLocked = useHaloStore((s) => s.setWidgetLocked);
+  const toggleLockAll = useHaloStore((s) => s.toggleLockAll);
+  const centerWidgetOnMonitor = useHaloStore((s) => s.centerWidgetOnMonitor);
+  const setAppMode = useHaloStore((s) => s.setAppMode);
+  const setGlobalWidgetLayer = useHaloStore((s) => s.setGlobalWidgetLayer);
   const setGlobalTheme = useHaloStore((s) => s.setGlobalTheme);
   const applyThemePreset = useHaloStore((s) => s.applyThemePreset);
   const saveCustomPreset = useHaloStore((s) => s.saveCustomPreset);
@@ -94,12 +110,52 @@ export function WidgetStudio() {
   const [newPresetName, setNewPresetName] = useState('');
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState({ width: 640, height: 420 });
 
+  const runUpdateCheck = async (quiet = false) => {
+    setCheckingUpdates(true);
+    try {
+      const info = await checkForUpdates();
+      setUpdateInfo(info);
+      if (!quiet) {
+        notify(
+          info.hasUpdate
+            ? `Nueva versión v${info.latestVersion} disponible`
+            : `Halo Deck v${info.currentVersion} está actualizado`
+        );
+      }
+    } catch {
+      if (!quiet) notify('No se pudo consultar actualizaciones.');
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
   useEffect(() => {
     void platform.windows.listMonitors().then(setMonitors).catch(() => {});
+    void runUpdateCheck(true);
+
+    let unlistenCheck: (() => void) | null = null;
+    if (isTauri) {
+      import('@tauri-apps/api/event')
+        .then(({ listen }) =>
+          listen('halo-check-updates', () => {
+            void runUpdateCheck(false);
+          })
+        )
+        .then((fn) => {
+          unlistenCheck = fn;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      if (unlistenCheck) unlistenCheck();
+    };
   }, []);
 
   useEffect(() => {
@@ -241,7 +297,10 @@ export function WidgetStudio() {
 
   const activePage = profile.pages[activePageIndex] ?? profile.pages[0];
   const previewPageWidgets = widgets.filter(
-    (w) => w.enabled && !w.poppedOut && w.pageId === activePage?.id
+    (w) =>
+      w.enabled &&
+      w.pageId === activePage?.id &&
+      ((profile.appMode ?? 'desktop') !== 'hybrid' || !w.poppedOut)
   );
 
   return (
@@ -276,17 +335,107 @@ export function WidgetStudio() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {statusMessage ? (
             <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-3 py-1 text-xs text-sky-200">
               {statusMessage}
             </span>
           ) : null}
-          <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-300">
-            Perfil: <strong className="text-white">{profile.name}</strong>
-          </span>
+
+          {/* App Mode Switcher */}
+          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-slate-950/80 px-2 py-1 text-[11px]">
+            <span className="text-slate-400">Modo:</span>
+            <select
+              value={profile.appMode ?? 'desktop'}
+              onChange={(e) => void setAppMode(e.target.value as AppMode)}
+              className="bg-transparent font-medium text-sky-300 focus:outline-none"
+            >
+              <option value="desktop" className="bg-slate-900">Widgets sueltos</option>
+              <option value="dashboard" className="bg-slate-900">Edge Dashboard</option>
+              <option value="hybrid" className="bg-slate-900">Ambos</option>
+            </select>
+          </div>
+
+          {/* Global Z-Order Layer */}
+          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-slate-950/80 px-2 py-1 text-[11px]">
+            <Layers className="h-3 w-3 text-cyan-400" />
+            <select
+              value={profile.globalWidgetLayer ?? 'desktop'}
+              onChange={(e) => void setGlobalWidgetLayer(e.target.value as WindowLayer)}
+              className="bg-transparent font-medium text-slate-200 focus:outline-none"
+              title="Capa global de widgets sueltos"
+            >
+              <option value="desktop" className="bg-slate-900">Sobre el fondo (debajo de apps)</option>
+              <option value="normal" className="bg-slate-900">Normal</option>
+              <option value="always-on-top" className="bg-slate-900">Siempre encima</option>
+            </select>
+          </div>
+
+          {/* Lock All */}
+          <button
+            type="button"
+            onClick={() => void toggleLockAll()}
+            className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/10"
+            title="Bloquear o desbloquear todos los widgets"
+          >
+            {widgets.some((w) => w.enabled && !w.locked) ? (
+              <Unlock className="h-3 w-3 text-sky-400" />
+            ) : (
+              <Lock className="h-3 w-3 text-amber-400" />
+            )}
+            <span>Fijar todos</span>
+          </button>
+
+          {/* Check Updates */}
+          <button
+            type="button"
+            disabled={checkingUpdates}
+            onClick={() => void runUpdateCheck(false)}
+            className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/10 disabled:opacity-50"
+            title="Buscar nuevas versiones en GitHub Releases"
+          >
+            <RefreshCw className={`h-3 w-3 text-emerald-400 ${checkingUpdates ? 'animate-spin' : ''}`} />
+            <span>Actualizar</span>
+          </button>
         </div>
       </header>
+
+      {updateInfo?.hasUpdate ? (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-400/30 bg-emerald-500/15 px-4 py-1.5 text-xs text-emerald-100">
+          <div className="flex items-center gap-2">
+            <ArrowUpCircle className="h-4 w-4 text-emerald-400" />
+            <span>
+              ¡Nueva versión <strong>v{updateInfo.latestVersion}</strong> disponible! (Actual: v{updateInfo.currentVersion})
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={installingUpdate}
+              onClick={async () => {
+                setInstallingUpdate(true);
+                try {
+                  await downloadAndInstallUpdate(updateInfo, (msg) => notify(msg));
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Error descargando actualización');
+                } finally {
+                  setInstallingUpdate(false);
+                }
+              }}
+              className="rounded-lg bg-emerald-400 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-60"
+            >
+              {installingUpdate ? 'Descargando...' : 'Descargar e instalar'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setUpdateInfo(null)}
+              className="text-[11px] text-emerald-200/80 hover:text-white"
+            >
+              Ocultar
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* 3-Column Studio Workspace */}
       <div className="grid min-h-0 flex-1 grid-cols-[310px_minmax(0,1fr)_360px]">
@@ -385,6 +534,7 @@ export function WidgetStudio() {
                         </div>
                         <div className="truncate text-[10px] text-slate-400">
                           {w.widgetId} · {w.poppedOut ? 'Escritorio' : w.pageId}
+                          {w.locked ? ' · Fijo' : ''}
                         </div>
                       </div>
 
@@ -432,6 +582,20 @@ export function WidgetStudio() {
                       </div>
 
                       <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void setWidgetLocked(w.instanceId, !w.locked)}
+                          className={`rounded p-1 hover:bg-white/10 ${
+                            w.locked ? 'text-amber-300' : 'text-slate-400 hover:text-amber-200'
+                          }`}
+                          title={w.locked ? 'Desbloquear posición/tamaño' : 'Fijar posición y tamaño'}
+                        >
+                          {w.locked ? (
+                            <Lock className="h-3.5 w-3.5" />
+                          ) : (
+                            <Unlock className="h-3.5 w-3.5" />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -703,6 +867,122 @@ export function WidgetStudio() {
                     </button>
                   ) : null}
                 </div>
+
+                {/* Window Layer, Lock & Desktop Bounds */}
+                {selectedWidget ? (
+                  <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Ventana y Posición (Escritorio)
+                      </span>
+                      <span className="text-[10px] text-sky-300">
+                        {resolveWidgetLayer(selectedWidget, profile) === 'desktop'
+                          ? 'Fondo'
+                          : resolveWidgetLayer(selectedWidget, profile) === 'always-on-top'
+                          ? 'Encima'
+                          : 'Normal'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-slate-300">
+                        Capa en pantalla (Z-Order)
+                      </label>
+                      <select
+                        value={selectedWidget.layer ?? 'inherit'}
+                        onChange={(e) =>
+                          void setWidgetLayer(
+                            selectedWidget.instanceId,
+                            e.target.value as WidgetLayerSetting
+                          )
+                        }
+                        className="w-full rounded-lg border border-white/10 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                      >
+                        <option value="inherit">
+                          Usar global ({profile.globalWidgetLayer ?? 'desktop'})
+                        </option>
+                        <option value="desktop">Sobre el fondo (debajo de apps · Win+D)</option>
+                        <option value="normal">Ventana normal (respeta foco)</option>
+                        <option value="always-on-top">Siempre encima de todo</option>
+                      </select>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-slate-950/60 px-2.5 py-1.5 text-xs">
+                      <span className="text-slate-200">Fijar posición y tamaño</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.locked)}
+                        onChange={(e) =>
+                          void setWidgetLocked(selectedWidget.instanceId, e.target.checked)
+                        }
+                        className="h-4 w-4 accent-sky-400"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      {(
+                        [
+                          ['x', 'Posición X'],
+                          ['y', 'Posición Y'],
+                          ['width', 'Ancho (px)'],
+                          ['height', 'Alto (px)'],
+                        ] as const
+                      ).map(([field, label]) => {
+                        const bounds = selectedWidget.desktopBounds ?? {
+                          x: 40,
+                          y: 40,
+                          width: 380,
+                          height: 260,
+                        };
+                        return (
+                          <label key={field} className="space-y-0.5">
+                            <span className="block text-[10px] text-slate-400">{label}</span>
+                            <input
+                              type="number"
+                              value={bounds[field]}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10) || 0;
+                                updateDesktopBounds(selectedWidget.instanceId, {
+                                  ...bounds,
+                                  [field]: val,
+                                });
+                              }}
+                              className="w-full rounded border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void centerWidgetOnMonitor(
+                            selectedWidget.instanceId,
+                            selectedWidget.monitorId
+                          )
+                        }
+                        className="flex-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/10"
+                      >
+                        Centrar en {selectedWidget.monitorId}
+                      </button>
+                      {selectedWidget.poppedOut ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await dockWidget(selectedWidget.instanceId);
+                            await popOutWidget(selectedWidget.instanceId);
+                            notify('Posición y tamaño aplicados.');
+                          }}
+                          className="rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-medium text-sky-200 hover:bg-sky-500/30"
+                        >
+                          Aplicar
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
 
                 {/* Presets */}
                 <div className="space-y-2">

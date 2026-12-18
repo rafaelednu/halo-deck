@@ -3,8 +3,8 @@ mod win_impl {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowExW, FindWindowW, GWLP_HWNDPARENT, GWL_EXSTYLE, GetWindowLongPtrW,
-        HWND_BOTTOM, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW,
-        SetWindowLongPtrW, SetWindowPos, WS_EX_TOOLWINDOW,
+        HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, WS_EX_TOOLWINDOW,
     };
     use windows::core::{BOOL, PCWSTR, w};
 
@@ -71,7 +71,7 @@ mod win_impl {
         }
     }
 
-    pub fn pin_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    pub fn apply_layer(window: &tauri::WebviewWindow, layer: &str) -> Result<(), String> {
         let raw_hwnd = window
             .hwnd()
             .map_err(|e| format!("Failed to get window HWND: {e}"))?;
@@ -81,20 +81,50 @@ mod win_impl {
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | (WS_EX_TOOLWINDOW.0 as isize));
 
-            if let Some(owner) = resolve_desktop_owner() {
-                SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner.0 as isize);
+            match layer {
+                "always-on-top" => {
+                    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+                    SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    )
+                    .map_err(|e| format!("SetWindowPos topmost failed: {e}"))?;
+                }
+                "normal" => {
+                    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+                    SetWindowPos(
+                        hwnd,
+                        Some(HWND_NOTOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    )
+                    .map_err(|e| format!("SetWindowPos normal failed: {e}"))?;
+                }
+                _ => {
+                    // "desktop": above wallpaper, below all apps, survives Win+D
+                    if let Some(owner) = resolve_desktop_owner() {
+                        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner.0 as isize);
+                    }
+                    SetWindowPos(
+                        hwnd,
+                        Some(HWND_BOTTOM),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    )
+                    .map_err(|e| format!("SetWindowPos bottom failed: {e}"))?;
+                }
             }
-
-            SetWindowPos(
-                hwnd,
-                Some(HWND_BOTTOM),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )
-            .map_err(|e| format!("SetWindowPos failed: {e}"))?;
         }
         Ok(())
     }
@@ -102,11 +132,15 @@ mod win_impl {
 
 #[cfg(not(target_os = "windows"))]
 mod win_impl {
-    pub fn pin_window(_window: &tauri::WebviewWindow) -> Result<(), String> {
+    pub fn apply_layer(_window: &tauri::WebviewWindow, _layer: &str) -> Result<(), String> {
         Ok(())
     }
 }
 
+pub fn apply_widget_layer(window: &tauri::WebviewWindow, layer: &str) -> Result<(), String> {
+    win_impl::apply_layer(window, layer)
+}
+
 pub fn pin_widget_window(window: &tauri::WebviewWindow) -> Result<(), String> {
-    win_impl::pin_window(window)
+    win_impl::apply_layer(window, "desktop")
 }

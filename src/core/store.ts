@@ -3,6 +3,7 @@ import { getWidgetDefinition } from './registry.ts';
 import { makeSecretKey, platform } from './platform.ts';
 import { BUILT_IN_PRESETS, DEFAULT_THEME_TOKENS } from './theme.ts';
 import type {
+  AppMode,
   DashboardPage,
   DashboardProfile,
   DesktopBounds,
@@ -12,8 +13,20 @@ import type {
   ThemePreset,
   ThemeTokens,
   WidgetInstance,
+  WidgetLayerSetting,
   WidgetStyleOverride,
+  WindowLayer,
 } from './types.ts';
+
+export function resolveWidgetLayer(
+  instance?: WidgetInstance | null,
+  profile?: DashboardProfile | null
+): WindowLayer {
+  if (instance?.layer && instance.layer !== 'inherit') {
+    return instance.layer;
+  }
+  return profile?.globalWidgetLayer ?? 'desktop';
+}
 
 interface PersistedStateV1 {
   version: 1;
@@ -37,6 +50,8 @@ function createDefaultProfile(): DashboardProfile {
     name: 'Edge Principal',
     monitorId: 'DISPLAY1',
     resolutionPreset: 'auto',
+    appMode: 'desktop',
+    globalWidgetLayer: 'desktop',
     themePresetId: 'halo-dark',
     globalTheme: {
       ...DEFAULT_THEME_TOKENS,
@@ -60,7 +75,10 @@ function createSeedWidgets(monitorId: string): WidgetInstance[] {
       pageId: 'page-1',
       layout: { x: 0, y: 0, w: 6, h: 4 },
       settings: { use24h: true, showSeconds: true, showDate: true },
-      poppedOut: false,
+      poppedOut: true,
+      desktopBounds: { x: 32, y: 32, width: 340, height: 170 },
+      layer: 'inherit',
+      locked: false,
     },
     {
       instanceId: 'weather-1',
@@ -71,7 +89,10 @@ function createSeedWidgets(monitorId: string): WidgetInstance[] {
       pageId: 'page-1',
       layout: { x: 6, y: 0, w: 6, h: 4 },
       settings: { city: 'Caracas', unit: 'celsius' },
-      poppedOut: false,
+      poppedOut: true,
+      desktopBounds: { x: 32, y: 218, width: 340, height: 220 },
+      layer: 'inherit',
+      locked: false,
     },
     {
       instanceId: 'media-1',
@@ -82,7 +103,10 @@ function createSeedWidgets(monitorId: string): WidgetInstance[] {
       pageId: 'page-1',
       layout: { x: 12, y: 0, w: 6, h: 4 },
       settings: { showAudioDevices: true },
-      poppedOut: false,
+      poppedOut: true,
+      desktopBounds: { x: 1500, y: 32, width: 388, height: 225 },
+      layer: 'inherit',
+      locked: false,
     },
     {
       instanceId: 'system-1',
@@ -93,7 +117,10 @@ function createSeedWidgets(monitorId: string): WidgetInstance[] {
       pageId: 'page-1',
       layout: { x: 18, y: 0, w: 6, h: 4 },
       settings: { refreshMs: 2000 },
-      poppedOut: false,
+      poppedOut: true,
+      desktopBounds: { x: 32, y: 454, width: 340, height: 255 },
+      layer: 'inherit',
+      locked: false,
     },
     {
       instanceId: 'memos-1',
@@ -104,7 +131,10 @@ function createSeedWidgets(monitorId: string): WidgetInstance[] {
       pageId: 'page-1',
       layout: { x: 0, y: 4, w: 8, h: 4 },
       settings: { baseUrl: '', limit: 10 },
-      poppedOut: false,
+      poppedOut: true,
+      desktopBounds: { x: 1500, y: 274, width: 388, height: 320 },
+      layer: 'inherit',
+      locked: false,
     },
     {
       instanceId: 'calendar-1',
@@ -224,6 +254,11 @@ export interface HaloStoreState {
   popOutWidget: (instanceId: string) => Promise<void>;
   dockWidget: (instanceId: string) => Promise<void>;
   updateDesktopBounds: (instanceId: string, bounds: DesktopBounds) => void;
+  setWidgetLayer: (instanceId: string, layer: WidgetLayerSetting) => Promise<void>;
+  setWidgetLocked: (instanceId: string, locked: boolean) => Promise<void>;
+  toggleLockAll: () => Promise<void>;
+  centerWidgetOnMonitor: (instanceId: string, monitorId: string) => Promise<void>;
+  syncDesktopWindows: () => Promise<void>;
 
   setGlobalTheme: (patch: Partial<Omit<ThemeTokens, 'visibility'>> & { visibility?: Partial<ThemeTokens['visibility']> }) => void;
   applyThemePreset: (presetId: string) => void;
@@ -231,6 +266,8 @@ export interface HaloStoreState {
   deleteCustomPreset: (presetId: string) => void;
   setMonitor: (monitorId: string) => void;
   setResolutionPreset: (preset: ResolutionPreset) => void;
+  setAppMode: (mode: AppMode) => Promise<void>;
+  setGlobalWidgetLayer: (layer: WindowLayer) => Promise<void>;
 
   setSecretValue: (instanceId: string, fieldKey: string, value: string) => Promise<void>;
   getSecretValue: (instanceId: string, fieldKey: string) => string;
@@ -523,14 +560,30 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
   },
 
   toggleWidgetEnabled(instanceId, enabled) {
-    set((state) => ({
+    const state = get();
+    const target = state.widgets.find((w) => w.instanceId === instanceId);
+    if (!target) return;
+    const nextEnabled = enabled !== undefined ? enabled : !target.enabled;
+
+    set({
       widgets: state.widgets.map((w) =>
-        w.instanceId === instanceId
-          ? { ...w, enabled: enabled !== undefined ? enabled : !w.enabled }
-          : w
+        w.instanceId === instanceId ? { ...w, enabled: nextEnabled } : w
       ),
-    }));
+    });
     schedulePersist(get);
+
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    const mode = profile?.appMode ?? 'desktop';
+    if (nextEnabled && (target.poppedOut || mode === 'desktop')) {
+      void platform.windows.openDesktopWidget(
+        instanceId,
+        target.desktopBounds,
+        resolveWidgetLayer(target, profile),
+        Boolean(target.locked)
+      );
+    } else if (!nextEnabled && target.poppedOut) {
+      void platform.windows.closeDesktopWidget(instanceId);
+    }
   },
 
   assignWidgetMonitor(instanceId, monitorId) {
@@ -608,15 +661,24 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
   },
 
   async popOutWidget(instanceId) {
-    const widget = get().widgets.find((w) => w.instanceId === instanceId);
+    const state = get();
+    const widget = state.widgets.find((w) => w.instanceId === instanceId);
     if (!widget) return;
-    set((state) => ({
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    const layer = resolveWidgetLayer(widget, profile);
+
+    set({
       widgets: state.widgets.map((w) =>
-        w.instanceId === instanceId ? { ...w, poppedOut: true } : w
+        w.instanceId === instanceId ? { ...w, poppedOut: true, enabled: true } : w
       ),
-    }));
+    });
     schedulePersist(get);
-    await platform.windows.openDesktopWidget(instanceId, widget.desktopBounds);
+    await platform.windows.openDesktopWidget(
+      instanceId,
+      widget.desktopBounds,
+      layer,
+      Boolean(widget.locked)
+    );
   },
 
   async dockWidget(instanceId) {
@@ -636,6 +698,102 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
       ),
     }));
     schedulePersist(get);
+  },
+
+  async setWidgetLayer(instanceId, layerSetting) {
+    const state = get();
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    set({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, layer: layerSetting } : w
+      ),
+    });
+    schedulePersist(get);
+    const updated = get().widgets.find((w) => w.instanceId === instanceId);
+    if (updated?.poppedOut) {
+      await platform.windows.setWidgetLayer(instanceId, resolveWidgetLayer(updated, profile));
+    }
+  },
+
+  async setWidgetLocked(instanceId, locked) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, locked } : w
+      ),
+    }));
+    schedulePersist(get);
+    const updated = get().widgets.find((w) => w.instanceId === instanceId);
+    if (updated?.poppedOut) {
+      await platform.windows.setWidgetLocked(instanceId, locked);
+    }
+  },
+
+  async toggleLockAll() {
+    const widgets = get().widgets;
+    const anyUnlocked = widgets.some((w) => w.enabled && !w.locked);
+    const targetLocked = anyUnlocked;
+    set({
+      widgets: widgets.map((w) => ({ ...w, locked: targetLocked })),
+    });
+    schedulePersist(get);
+    await Promise.all(
+      widgets
+        .filter((w) => w.poppedOut)
+        .map((w) => platform.windows.setWidgetLocked(w.instanceId, targetLocked))
+    );
+  },
+
+  async centerWidgetOnMonitor(instanceId, monitorId) {
+    const monitors = await platform.windows.listMonitors();
+    const targetMon = monitors.find((m) => m.id === monitorId) ?? monitors[0];
+    const current = get().widgets.find((w) => w.instanceId === instanceId);
+    if (!current || !targetMon) return;
+    const width = current.desktopBounds?.width ?? 380;
+    const height = current.desktopBounds?.height ?? 260;
+    const nextBounds: DesktopBounds = {
+      x: Math.round(targetMon.x + Math.max(24, (targetMon.width - width) / 2)),
+      y: Math.round(targetMon.y + Math.max(24, (targetMon.height - height) / 2)),
+      width,
+      height,
+    };
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId
+          ? { ...w, monitorId: targetMon.id, desktopBounds: nextBounds }
+          : w
+      ),
+    }));
+    schedulePersist(get);
+    if (current.poppedOut) {
+      const profile =
+        get().profiles.find((p) => p.id === get().activeProfileId) ?? get().profiles[0];
+      await platform.windows.closeDesktopWidget(instanceId);
+      await platform.windows.openDesktopWidget(
+        instanceId,
+        nextBounds,
+        resolveWidgetLayer(current, profile),
+        Boolean(current.locked)
+      );
+    }
+  },
+
+  async syncDesktopWindows() {
+    if (!platform.isTauri) return;
+    const state = get();
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    const mode = profile?.appMode ?? 'desktop';
+    for (const w of state.widgets) {
+      if (w.enabled && (w.poppedOut || mode === 'desktop')) {
+        await platform.windows.openDesktopWidget(
+          w.instanceId,
+          w.desktopBounds,
+          resolveWidgetLayer(w, profile),
+          Boolean(w.locked)
+        );
+      } else {
+        await platform.windows.closeDesktopWidget(w.instanceId);
+      }
+    }
   },
 
   setGlobalTheme(patch) {
@@ -726,6 +884,43 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
       ),
     }));
     schedulePersist(get);
+  },
+
+  async setAppMode(appMode) {
+    set((state) => ({
+      profiles: state.profiles.map((p) =>
+        p.id === state.activeProfileId ? { ...p, appMode } : p
+      ),
+    }));
+    schedulePersist(get);
+
+    if (appMode === 'desktop') {
+      await platform.windows.hideMainWindow();
+      await get().syncDesktopWindows();
+    } else if (appMode === 'dashboard') {
+      for (const w of get().widgets) {
+        await platform.windows.closeDesktopWidget(w.instanceId);
+      }
+      await platform.windows.showMainWindow();
+    } else {
+      await platform.windows.showMainWindow();
+      await get().syncDesktopWindows();
+    }
+  },
+
+  async setGlobalWidgetLayer(globalWidgetLayer) {
+    set((state) => ({
+      profiles: state.profiles.map((p) =>
+        p.id === state.activeProfileId ? { ...p, globalWidgetLayer } : p
+      ),
+    }));
+    schedulePersist(get);
+    const state = get();
+    await Promise.all(
+      state.widgets
+        .filter((w) => w.poppedOut && (!w.layer || w.layer === 'inherit'))
+        .map((w) => platform.windows.setWidgetLayer(w.instanceId, globalWidgetLayer))
+    );
   },
 
   async setSecretValue(instanceId, fieldKey, value) {
