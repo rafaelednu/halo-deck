@@ -30,7 +30,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis", "msi"],
+    "publisher": "rafaelednu",
+    "shortDescription": "Suite de widgets estilo Corsair Xeneon Edge para Windows",
+    "longDescription": "Halo Deck reemplaza a Rainmeter con un dashboard táctil Edge y widgets de escritorio transparentes anclados al fondo, totalmente personalizables y compartibles.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

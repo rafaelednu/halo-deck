@@ -1,73 +1,33 @@
-import type {
-  DashboardProfile,
-  WidgetComponentProps,
-  WidgetDefinition,
-  WidgetInstance,
-} from '../core/types.ts';
+export type {
+  ExternalHostProps,
+  ExternalThemeTokens,
+  ExternalWidgetPack,
+  HaloLayoutExport,
+  HaloWidgetManifest,
+  HaloWidgetPermissions,
+  ImportedLayoutResult,
+  RequiredSecretEntry,
+} from './types.ts';
 
-export interface HaloWidgetManifest {
-  id: string;
-  name: string;
-  version: string;
-  description: string;
-  author?: string;
-  icon?: string;
-  category?: WidgetDefinition['category'];
-  defaultSize?: { w: number; h: number };
-  minSize?: { w: number; h: number };
-  maxSize?: { w: number; h: number };
-  entry?: string;
-  allowedHosts?: string[];
-  settingsSchema?: WidgetDefinition['settingsSchema'];
-}
+export { ExternalWidgetHost } from './ExternalWidgetHost.tsx';
+export { buildWidgetSrcDoc } from './hostHelpers.ts';
+export {
+  hydrateExternalWidgets,
+  installWidgetPack,
+  listExternalWidgets,
+  removeExternalWidget,
+} from './packStorage.ts';
+export { exportLayout, importLayout } from './layoutSharing.ts';
+export {
+  getAllowedNetworkHosts,
+  hasSystemPermission,
+  isUrlAllowedForNetwork,
+  normalizeArchivePath,
+  validateManifest,
+} from './security.ts';
 
-export interface ExternalWidgetPack {
-  manifest: HaloWidgetManifest;
-  entryHtml: string;
-  installedAt: string;
-}
+import { hydrateExternalWidgets } from './packStorage.ts';
 
-export interface HaloLayoutExport {
-  format: 'halo-deck-layout';
-  version: 1;
-  exportedAt: string;
-  profile: DashboardProfile;
-  widgets: WidgetInstance[];
-  externalWidgetIds?: string[];
-}
-
-export async function listExternalWidgets(): Promise<ExternalWidgetPack[]> {
-  return [];
-}
-
-export async function installWidgetPack(_file?: File | Uint8Array): Promise<ExternalWidgetPack | null> {
-  return null;
-}
-
-export async function removeExternalWidget(_widgetId: string): Promise<void> {
-  // Implemented by Sharing & SDK Engineer
-}
-
-export function ExternalWidgetHost(_props: WidgetComponentProps & { pack?: ExternalWidgetPack }) {
-  return null;
-}
-
-export async function exportLayout(
-  _profile: DashboardProfile,
-  _widgets: WidgetInstance[]
-): Promise<HaloLayoutExport> {
-  return {
-    format: 'halo-deck-layout',
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    profile: _profile,
-    widgets: _widgets,
-  };
-}
-
-export async function importLayout(_file?: File | string): Promise<{
-  profile: DashboardProfile;
-  widgets: WidgetInstance[];
-} | null> {
-  return null;
+if (typeof window !== 'undefined') {
+  void hydrateExternalWidgets().catch(() => {});
 }

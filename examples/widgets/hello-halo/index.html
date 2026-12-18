@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hola Halo</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" class="widget-root">
+      <header class="top-row">
+        <div class="greeting-wrap">
+          <span class="badge">SDK</span>
+          <h1 id="greeting" class="greeting">¡Hola desde Halo SDK!</h1>
+        </div>
+        <button id="refresh-btn" class="refresh-btn" type="button" title="Actualizar clima">
+          Actualizar
+        </button>
+      </header>
+
+      <section class="weather-card" aria-live="polite">
+        <div class="weather-main">
+          <span id="temp-value" class="temp-value">--°C</span>
+          <span id="weather-meta" class="weather-meta">Consultando Open-Meteo...</span>
+        </div>
+        <span id="sync-time" class="sync-time">Sin sincronizar</span>
+      </section>
+
+      <section id="cpu-panel" class="cpu-panel">
+        <div class="cpu-header">
+          <span class="cpu-label">Uso de CPU en vivo</span>
+          <span id="cpu-value" class="cpu-value">--%</span>
+        </div>
+        <div class="cpu-track">
+          <div id="cpu-bar" class="cpu-bar" style="width: 0%"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

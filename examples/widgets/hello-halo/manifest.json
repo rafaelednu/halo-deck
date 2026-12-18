@@ -1,0 +1,33 @@
+{
+  "id": "hello-halo",
+  "name": "Hola Halo",
+  "version": "1.0.0",
+  "author": "Halo Deck",
+  "description": "Widget de ejemplo .halowidget con tema en vivo, CPU y clima desde Open-Meteo.",
+  "icon": "Sparkles",
+  "category": "externos",
+  "entry": "index.html",
+  "defaultSize": { "w": 6, "h": 4 },
+  "minSize": { "w": 4, "h": 3 },
+  "maxSize": { "w": 12, "h": 8 },
+  "permissions": {
+    "network": ["api.open-meteo.com"],
+    "system": ["metrics"]
+  },
+  "settingsSchema": [
+    {
+      "key": "greeting",
+      "label": "Saludo personalizado",
+      "type": "text",
+      "defaultValue": "¡Hola desde Halo SDK!",
+      "placeholder": "Ej. Estación Principal lista"
+    },
+    {
+      "key": "showCpu",
+      "label": "Mostrar barra de CPU en vivo",
+      "type": "boolean",
+      "defaultValue": true,
+      "description": "Suscribe el widget a halo.system.onMetrics"
+    }
+  ]
+}

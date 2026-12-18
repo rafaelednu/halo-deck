@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { isTauri, platform } from '../core/platform.ts';
 import { subscribeRegistry } from '../core/registry.ts';
 import { useHaloStore } from '../core/store.ts';
+import { hydrateExternalWidgets } from '../sdk/index.ts';
 import { WidgetStudio } from '../studio/WidgetStudio.tsx';
 import { Dashboard } from './Dashboard.tsx';
 import { DesktopWidgetView } from './DesktopWidgetView.tsx';
@@ -32,6 +33,7 @@ export default function App() {
 
   useEffect(() => {
     void hydrate();
+    void hydrateExternalWidgets();
 
     const unsubscribeSync = platform.events.subscribeStateUpdated(() => {
       void hydrate(true);
