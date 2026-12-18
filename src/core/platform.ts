@@ -161,8 +161,13 @@ export const platform = {
   store: {
     async get<T>(key: string): Promise<T | undefined> {
       if (isTauri) {
-        const store = await getTauriStateStore();
-        return store.get<T>(key);
+        try {
+          const store = await getTauriStateStore();
+          return await store.get<T>(key);
+        } catch (err) {
+          console.warn('[Halo Deck] store.get warning:', err);
+          return undefined;
+        }
       }
       const data = readLocalJson<T>(STATE_STORAGE_KEY);
       return data[key];
@@ -191,8 +196,12 @@ export const platform = {
     },
     async reload(): Promise<void> {
       if (isTauri) {
-        const store = await getTauriStateStore();
-        await store.reload();
+        try {
+          const store = await getTauriStateStore();
+          await store.reload();
+        } catch {
+          // state.json may not exist yet on first launch
+        }
       }
     },
   },
@@ -201,8 +210,13 @@ export const platform = {
     async get(instanceId: string, fieldKey: string): Promise<string | undefined> {
       const fullKey = makeSecretKey(instanceId, fieldKey);
       if (isTauri) {
-        const store = await getTauriSecretsStore();
-        return store.get<string>(fullKey);
+        try {
+          const store = await getTauriSecretsStore();
+          return await store.get<string>(fullKey);
+        } catch (err) {
+          console.warn('[Halo Deck] secrets.get warning:', err);
+          return undefined;
+        }
       }
       const data = readLocalJson<string>(SECRETS_STORAGE_KEY);
       return data[fullKey];
@@ -252,14 +266,23 @@ export const platform = {
     },
     async getAllEntries(): Promise<Record<string, string>> {
       if (isTauri) {
-        const store = await getTauriSecretsStore();
-        await store.reload();
-        const entries = await store.entries<string>();
-        const result: Record<string, string> = {};
-        for (const [k, v] of entries) {
-          if (typeof v === 'string') result[k] = v;
+        try {
+          const store = await getTauriSecretsStore();
+          try {
+            await store.reload();
+          } catch {
+            // secrets.json does not exist yet on first launch
+          }
+          const entries = await store.entries<string>();
+          const result: Record<string, string> = {};
+          for (const [k, v] of entries) {
+            if (typeof v === 'string') result[k] = v;
+          }
+          return result;
+        } catch (err) {
+          console.warn('[Halo Deck] secrets.getAllEntries warning:', err);
+          return {};
         }
-        return result;
       }
       return readLocalJson<string>(SECRETS_STORAGE_KEY);
     },

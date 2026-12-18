@@ -254,36 +254,53 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
   missingSecretsQueue: [],
 
   async hydrate(forceReload = false) {
-    if (forceReload) {
-      await platform.store.reload();
-    }
+    try {
+      if (forceReload) {
+        await platform.store.reload();
+      }
 
-    const [saved, secretsEntries, studioTarget] = await Promise.all([
-      platform.store.get<PersistedStateV1>('halo_deck_state'),
-      platform.secrets.getAllEntries(),
-      platform.store.get<string>('studio_selected_instance_id'),
-    ]);
+      const [saved, secretsEntries, studioTarget] = await Promise.all([
+        platform.store.get<PersistedStateV1>('halo_deck_state'),
+        platform.secrets.getAllEntries(),
+        platform.store.get<string>('studio_selected_instance_id'),
+      ]);
 
-    if (saved && saved.version === 1 && Array.isArray(saved.profiles) && saved.profiles.length > 0) {
-      const mergedPresets = [
-        ...BUILT_IN_PRESETS,
-        ...(Array.isArray(saved.customPresets) ? saved.customPresets.filter((p) => !p.builtIn) : []),
-      ];
-      set({
-        hydrated: true,
-        activeProfileId: saved.activeProfileId || saved.profiles[0].id,
-        profiles: saved.profiles,
-        activePageIndex: Math.max(0, saved.activePageIndex ?? 0),
-        widgets: Array.isArray(saved.widgets) ? saved.widgets : [],
-        themePresets: mergedPresets,
-        secretsCache: secretsEntries,
-        studioSelectedInstanceId:
-          studioTarget ??
-          get().studioSelectedInstanceId ??
-          saved.widgets?.[0]?.instanceId ??
-          null,
-      });
-    } else {
+      if (saved && saved.version === 1 && Array.isArray(saved.profiles) && saved.profiles.length > 0) {
+        const mergedPresets = [
+          ...BUILT_IN_PRESETS,
+          ...(Array.isArray(saved.customPresets) ? saved.customPresets.filter((p) => !p.builtIn) : []),
+        ];
+        set({
+          hydrated: true,
+          activeProfileId: saved.activeProfileId || saved.profiles[0].id,
+          profiles: saved.profiles,
+          activePageIndex: Math.max(0, saved.activePageIndex ?? 0),
+          widgets: Array.isArray(saved.widgets) ? saved.widgets : [],
+          themePresets: mergedPresets,
+          secretsCache: secretsEntries,
+          studioSelectedInstanceId:
+            studioTarget ??
+            get().studioSelectedInstanceId ??
+            saved.widgets?.[0]?.instanceId ??
+            null,
+        });
+      } else {
+        const defaultProf = createDefaultProfile();
+        const seedWidgets = createSeedWidgets(defaultProf.monitorId);
+        set({
+          hydrated: true,
+          activeProfileId: defaultProf.id,
+          profiles: [defaultProf],
+          activePageIndex: 0,
+          widgets: seedWidgets,
+          themePresets: [...BUILT_IN_PRESETS],
+          secretsCache: secretsEntries,
+          studioSelectedInstanceId: studioTarget ?? seedWidgets[0]?.instanceId ?? null,
+        });
+        schedulePersist(get);
+      }
+    } catch (err) {
+      console.error('[Halo Deck] hydrate error, using defaults:', err);
       const defaultProf = createDefaultProfile();
       const seedWidgets = createSeedWidgets(defaultProf.monitorId);
       set({
@@ -293,10 +310,9 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
         activePageIndex: 0,
         widgets: seedWidgets,
         themePresets: [...BUILT_IN_PRESETS],
-        secretsCache: secretsEntries,
-        studioSelectedInstanceId: studioTarget ?? seedWidgets[0]?.instanceId ?? null,
+        secretsCache: {},
+        studioSelectedInstanceId: seedWidgets[0]?.instanceId ?? null,
       });
-      schedulePersist(get);
     }
   },
 
