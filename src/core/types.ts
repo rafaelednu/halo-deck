@@ -1,0 +1,212 @@
+import type { ComponentType } from 'react';
+
+export interface SettingsField {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'boolean' | 'select' | 'color' | 'url';
+  defaultValue: unknown;
+  placeholder?: string;
+  description?: string;
+  options?: { label: string; value: string }[];
+  min?: number;
+  max?: number;
+  step?: number;
+  secret?: boolean;
+}
+
+export interface WidgetVisibilityOptions {
+  showHeader: boolean;
+  showBorder: boolean;
+  showShadow: boolean;
+  showFooter: boolean;
+  compactMode: boolean;
+}
+
+export interface ThemeTokens {
+  backgroundColor: string;
+  opacity: number;
+  blur: number;
+  borderRadius: number;
+  borderColor: string;
+  borderOpacity: number;
+  borderWidth: number;
+  textColor: string;
+  mutedColor: string;
+  accentColor: string;
+  fontFamily: string;
+  fontSizeScale: number;
+  padding: number;
+  visibility: WidgetVisibilityOptions;
+}
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  builtIn?: boolean;
+  tokens: ThemeTokens;
+}
+
+export type WidgetStyleOverride = Partial<Omit<ThemeTokens, 'visibility'>> & {
+  visibility?: Partial<WidgetVisibilityOptions>;
+};
+
+export interface GridLayoutItem {
+  i: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface DesktopBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface WidgetInstance {
+  instanceId: string;
+  widgetId: string;
+  title?: string;
+  enabled: boolean;
+  monitorId: string;
+  pageId: string;
+  layout: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  };
+  settings: Record<string, unknown>;
+  styleOverride?: WidgetStyleOverride;
+  customCss?: string;
+  poppedOut: boolean;
+  desktopBounds?: DesktopBounds;
+}
+
+export interface WidgetComponentProps {
+  instance: WidgetInstance;
+  resolvedTheme: ThemeTokens;
+  isEditMode: boolean;
+  isPoppedOut: boolean;
+  updateSettings: (patch: Record<string, unknown>) => void;
+  getSecret: (key: string) => string;
+  setSecret: (key: string, value: string) => Promise<void>;
+  openStudio: (instanceId?: string) => void;
+}
+
+export type WidgetCategory =
+  | 'sistema'
+  | 'productividad'
+  | 'homelab'
+  | 'multimedia'
+  | 'utilidades'
+  | 'externos';
+
+export interface WidgetDefinition {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: WidgetCategory;
+  defaultSize: { w: number; h: number };
+  minSize?: { w: number; h: number };
+  maxSize?: { w: number; h: number };
+  settingsSchema: SettingsField[];
+  component: ComponentType<WidgetComponentProps>;
+}
+
+export interface DashboardPage {
+  id: string;
+  name: string;
+}
+
+export type ResolutionPreset = '2560x720' | '1920x1080' | 'auto';
+
+export interface DashboardProfile {
+  id: string;
+  name: string;
+  monitorId: string;
+  resolutionPreset: ResolutionPreset;
+  themePresetId: string;
+  globalTheme: ThemeTokens;
+  pages: DashboardPage[];
+}
+
+export interface DiskMetric {
+  name: string;
+  mountPoint: string;
+  usedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export interface NetworkInterfaceMetric {
+  name: string;
+  rxBytesPerSec: number;
+  txBytesPerSec: number;
+  totalRxBytes: number;
+  totalTxBytes: number;
+}
+
+export interface NetworkSummaryMetric {
+  rxBytesPerSec: number;
+  txBytesPerSec: number;
+  totalRxBytes: number;
+  totalTxBytes: number;
+  interfaces: NetworkInterfaceMetric[];
+}
+
+export interface SystemMetrics {
+  cpuUsage: number;
+  cpuCores: number[];
+  memoryUsedBytes: number;
+  memoryTotalBytes: number;
+  memoryPercent: number;
+  uptimeSeconds: number;
+  hostname: string;
+  disks: DiskMetric[];
+  network: NetworkSummaryMetric;
+  timestamp: number;
+}
+
+export interface MediaSession {
+  title: string;
+  artist: string;
+  album: string;
+  appName: string;
+  isPlaying: boolean;
+  hasSession: boolean;
+}
+
+export interface AudioDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface AudioState {
+  volume: number;
+  muted: boolean;
+  defaultDeviceId: string;
+  defaultDeviceName: string;
+  devices: AudioDevice[];
+}
+
+export interface MonitorInfo {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  scaleFactor: number;
+  isPrimary: boolean;
+}
+
+export interface MissingSecretsEntry {
+  instanceId: string;
+  widgetName: string;
+  fields: SettingsField[];
+}

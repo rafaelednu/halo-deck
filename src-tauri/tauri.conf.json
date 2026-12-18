@@ -10,13 +10,18 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
+    "macOSPrivateApi": false,
     "windows": [
       {
+        "label": "main",
         "title": "Halo Deck",
-        "width": 800,
-        "height": 600,
+        "width": 1920,
+        "height": 1080,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "devtools": true
       }
     ],
     "security": {

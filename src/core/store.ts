@@ -1,0 +1,793 @@
+import { create } from 'zustand';
+import { getWidgetDefinition } from './registry.ts';
+import { makeSecretKey, platform } from './platform.ts';
+import { BUILT_IN_PRESETS, DEFAULT_THEME_TOKENS } from './theme.ts';
+import type {
+  DashboardPage,
+  DashboardProfile,
+  DesktopBounds,
+  GridLayoutItem,
+  MissingSecretsEntry,
+  ResolutionPreset,
+  ThemePreset,
+  ThemeTokens,
+  WidgetInstance,
+  WidgetStyleOverride,
+} from './types.ts';
+
+interface PersistedStateV1 {
+  version: 1;
+  activeProfileId: string;
+  profiles: DashboardProfile[];
+  activePageIndex: number;
+  widgets: WidgetInstance[];
+  customPresets: ThemePreset[];
+}
+
+function createId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function createDefaultProfile(): DashboardProfile {
+  return {
+    id: 'edge-default',
+    name: 'Edge Principal',
+    monitorId: 'DISPLAY1',
+    resolutionPreset: 'auto',
+    themePresetId: 'halo-dark',
+    globalTheme: {
+      ...DEFAULT_THEME_TOKENS,
+      visibility: { ...DEFAULT_THEME_TOKENS.visibility },
+    },
+    pages: [
+      { id: 'page-1', name: 'Principal' },
+      { id: 'page-2', name: 'Homelab & Red' },
+    ],
+  };
+}
+
+function createSeedWidgets(monitorId: string): WidgetInstance[] {
+  return [
+    {
+      instanceId: 'clock-1',
+      widgetId: 'clock',
+      title: 'Reloj',
+      enabled: true,
+      monitorId,
+      pageId: 'page-1',
+      layout: { x: 0, y: 0, w: 6, h: 4 },
+      settings: { use24h: true, showSeconds: true, showDate: true },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'weather-1',
+      widgetId: 'weather',
+      title: 'Clima',
+      enabled: true,
+      monitorId,
+      pageId: 'page-1',
+      layout: { x: 6, y: 0, w: 6, h: 4 },
+      settings: { city: 'Caracas', unit: 'celsius' },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'media-1',
+      widgetId: 'media',
+      title: 'Multimedia & Audio',
+      enabled: true,
+      monitorId,
+      pageId: 'page-1',
+      layout: { x: 12, y: 0, w: 6, h: 4 },
+      settings: { showAudioDevices: true },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'system-1',
+      widgetId: 'system-monitor',
+      title: 'Sistema',
+      enabled: true,
+      monitorId,
+      pageId: 'page-1',
+      layout: { x: 18, y: 0, w: 6, h: 4 },
+      settings: { refreshMs: 2000 },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'memos-1',
+      widgetId: 'memos',
+      title: 'Notas Memos',
+      enabled: true,
+      monitorId,
+      pageId: 'page-1',
+      layout: { x: 0, y: 4, w: 8, h: 4 },
+      settings: { baseUrl: '', limit: 10 },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'calendar-1',
+      widgetId: 'calendar',
+      title: 'Calendario',
+      enabled: true,
+      monitorId,
+      pageId: 'page-1',
+      layout: { x: 8, y: 4, w: 8, h: 4 },
+      settings: { weekStartsOn: '1' },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'shortcuts-1',
+      widgetId: 'shortcuts',
+      title: 'Accesos rápidos',
+      enabled: true,
+      monitorId,
+      pageId: 'page-1',
+      layout: { x: 16, y: 4, w: 8, h: 4 },
+      settings: {},
+      poppedOut: false,
+    },
+    {
+      instanceId: 'homelab-1',
+      widgetId: 'homelab',
+      title: 'Homelab Status',
+      enabled: true,
+      monitorId,
+      pageId: 'page-2',
+      layout: { x: 0, y: 0, w: 12, h: 6 },
+      settings: {
+        endpoint: 'https://servidores.rafaelednu.duckdns.org/api/status',
+        refreshSeconds: 30,
+      },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'network-1',
+      widgetId: 'network',
+      title: 'Red en vivo',
+      enabled: true,
+      monitorId,
+      pageId: 'page-2',
+      layout: { x: 12, y: 0, w: 6, h: 4 },
+      settings: {},
+      poppedOut: false,
+    },
+    {
+      instanceId: 'timer-1',
+      widgetId: 'timer',
+      title: 'Temporizador',
+      enabled: true,
+      monitorId,
+      pageId: 'page-2',
+      layout: { x: 18, y: 0, w: 6, h: 4 },
+      settings: { defaultMinutes: 25 },
+      poppedOut: false,
+    },
+  ];
+}
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePersist(getState: () => HaloStoreState) {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(async () => {
+    const state = getState();
+    const customPresets = state.themePresets.filter((p) => !p.builtIn);
+    const payload: PersistedStateV1 = {
+      version: 1,
+      activeProfileId: state.activeProfileId,
+      profiles: state.profiles,
+      activePageIndex: state.activePageIndex,
+      widgets: state.widgets,
+      customPresets,
+    };
+    await platform.store.set('halo_deck_state', payload);
+    await platform.events.emitStateUpdated();
+  }, 100);
+}
+
+export interface HaloStoreState {
+  hydrated: boolean;
+  activeProfileId: string;
+  profiles: DashboardProfile[];
+  activePageIndex: number;
+  editMode: boolean;
+  studioSelectedInstanceId: string | null;
+  widgets: WidgetInstance[];
+  themePresets: ThemePreset[];
+  secretsCache: Record<string, string>;
+  missingSecretsQueue: MissingSecretsEntry[];
+
+  hydrate: (forceReload?: boolean) => Promise<void>;
+  setEditMode: (edit: boolean) => void;
+  setStudioSelectedInstanceId: (instanceId: string | null) => void;
+  setActivePageIndex: (index: number) => void;
+  addPage: (name?: string) => void;
+  removePage: (pageId: string) => void;
+  renamePage: (pageId: string, name: string) => void;
+
+  setActiveProfile: (profileId: string) => void;
+  addProfile: (name: string) => void;
+
+  addWidget: (widgetId: string, options?: { pageId?: string; monitorId?: string }) => WidgetInstance;
+  duplicateWidget: (instanceId: string) => WidgetInstance | null;
+  removeWidget: (instanceId: string) => void;
+  toggleWidgetEnabled: (instanceId: string, enabled?: boolean) => void;
+  assignWidgetMonitor: (instanceId: string, monitorId: string) => void;
+  updateWidgetTitle: (instanceId: string, title: string) => void;
+  updateWidgetLayout: (items: GridLayoutItem[]) => void;
+  updateWidgetSettings: (instanceId: string, patch: Record<string, unknown>) => void;
+  updateWidgetStyleOverride: (instanceId: string, override?: WidgetStyleOverride) => void;
+  updateWidgetCustomCss: (instanceId: string, customCss: string) => void;
+
+  popOutWidget: (instanceId: string) => Promise<void>;
+  dockWidget: (instanceId: string) => Promise<void>;
+  updateDesktopBounds: (instanceId: string, bounds: DesktopBounds) => void;
+
+  setGlobalTheme: (patch: Partial<Omit<ThemeTokens, 'visibility'>> & { visibility?: Partial<ThemeTokens['visibility']> }) => void;
+  applyThemePreset: (presetId: string) => void;
+  saveCustomPreset: (name: string) => ThemePreset;
+  deleteCustomPreset: (presetId: string) => void;
+  setMonitor: (monitorId: string) => void;
+  setResolutionPreset: (preset: ResolutionPreset) => void;
+
+  setSecretValue: (instanceId: string, fieldKey: string, value: string) => Promise<void>;
+  getSecretValue: (instanceId: string, fieldKey: string) => string;
+  importLayoutData: (profile: DashboardProfile, widgets: WidgetInstance[]) => void;
+  dismissMissingSecrets: () => void;
+  queueMissingSecretsForWidgets: (widgets: WidgetInstance[]) => void;
+}
+
+const initialProfile = createDefaultProfile();
+
+export const useHaloStore = create<HaloStoreState>()((set, get) => ({
+  hydrated: false,
+  activeProfileId: initialProfile.id,
+  profiles: [initialProfile],
+  activePageIndex: 0,
+  editMode: false,
+  studioSelectedInstanceId: null,
+  widgets: createSeedWidgets(initialProfile.monitorId),
+  themePresets: [...BUILT_IN_PRESETS],
+  secretsCache: {},
+  missingSecretsQueue: [],
+
+  async hydrate(forceReload = false) {
+    if (forceReload) {
+      await platform.store.reload();
+    }
+
+    const [saved, secretsEntries, studioTarget] = await Promise.all([
+      platform.store.get<PersistedStateV1>('halo_deck_state'),
+      platform.secrets.getAllEntries(),
+      platform.store.get<string>('studio_selected_instance_id'),
+    ]);
+
+    if (saved && saved.version === 1 && Array.isArray(saved.profiles) && saved.profiles.length > 0) {
+      const mergedPresets = [
+        ...BUILT_IN_PRESETS,
+        ...(Array.isArray(saved.customPresets) ? saved.customPresets.filter((p) => !p.builtIn) : []),
+      ];
+      set({
+        hydrated: true,
+        activeProfileId: saved.activeProfileId || saved.profiles[0].id,
+        profiles: saved.profiles,
+        activePageIndex: Math.max(0, saved.activePageIndex ?? 0),
+        widgets: Array.isArray(saved.widgets) ? saved.widgets : [],
+        themePresets: mergedPresets,
+        secretsCache: secretsEntries,
+        studioSelectedInstanceId:
+          studioTarget ??
+          get().studioSelectedInstanceId ??
+          saved.widgets?.[0]?.instanceId ??
+          null,
+      });
+    } else {
+      const defaultProf = createDefaultProfile();
+      const seedWidgets = createSeedWidgets(defaultProf.monitorId);
+      set({
+        hydrated: true,
+        activeProfileId: defaultProf.id,
+        profiles: [defaultProf],
+        activePageIndex: 0,
+        widgets: seedWidgets,
+        themePresets: [...BUILT_IN_PRESETS],
+        secretsCache: secretsEntries,
+        studioSelectedInstanceId: studioTarget ?? seedWidgets[0]?.instanceId ?? null,
+      });
+      schedulePersist(get);
+    }
+  },
+
+  setEditMode(edit) {
+    set({ editMode: edit });
+  },
+
+  setStudioSelectedInstanceId(instanceId) {
+    set({ studioSelectedInstanceId: instanceId });
+  },
+
+  setActivePageIndex(index) {
+    const profile = get().profiles.find((p) => p.id === get().activeProfileId) ?? get().profiles[0];
+    const maxIdx = Math.max(0, (profile?.pages.length ?? 1) - 1);
+    const clamped = Math.max(0, Math.min(maxIdx, index));
+    set({ activePageIndex: clamped });
+    schedulePersist(get);
+  },
+
+  addPage(name) {
+    const state = get();
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    if (!profile) return;
+    const newPage: DashboardPage = {
+      id: createId('page'),
+      name: name?.trim() || `Página ${profile.pages.length + 1}`,
+    };
+    const nextProfiles = state.profiles.map((p) =>
+      p.id === profile.id ? { ...p, pages: [...p.pages, newPage] } : p
+    );
+    set({
+      profiles: nextProfiles,
+      activePageIndex: profile.pages.length,
+    });
+    schedulePersist(get);
+  },
+
+  removePage(pageId) {
+    const state = get();
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    if (!profile || profile.pages.length <= 1) return;
+    const remainingPages = profile.pages.filter((pg) => pg.id !== pageId);
+    const fallbackPageId = remainingPages[0].id;
+    const nextProfiles = state.profiles.map((p) =>
+      p.id === profile.id ? { ...p, pages: remainingPages } : p
+    );
+    const nextWidgets = state.widgets.map((w) =>
+      w.pageId === pageId ? { ...w, pageId: fallbackPageId } : w
+    );
+    set({
+      profiles: nextProfiles,
+      widgets: nextWidgets,
+      activePageIndex: Math.min(state.activePageIndex, remainingPages.length - 1),
+    });
+    schedulePersist(get);
+  },
+
+  renamePage(pageId, name) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    set((state) => ({
+      profiles: state.profiles.map((p) =>
+        p.id === state.activeProfileId
+          ? {
+              ...p,
+              pages: p.pages.map((pg) => (pg.id === pageId ? { ...pg, name: trimmed } : pg)),
+            }
+          : p
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  setActiveProfile(profileId) {
+    set({ activeProfileId: profileId, activePageIndex: 0 });
+    schedulePersist(get);
+  },
+
+  addProfile(name) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const current =
+      get().profiles.find((p) => p.id === get().activeProfileId) ?? createDefaultProfile();
+    const newProfile: DashboardProfile = {
+      ...current,
+      id: createId('profile'),
+      name: trimmed,
+      pages: current.pages.map((pg) => ({ ...pg })),
+      globalTheme: {
+        ...current.globalTheme,
+        visibility: { ...current.globalTheme.visibility },
+      },
+    };
+    set((state) => ({
+      profiles: [...state.profiles, newProfile],
+      activeProfileId: newProfile.id,
+      activePageIndex: 0,
+    }));
+    schedulePersist(get);
+  },
+
+  addWidget(widgetId, options) {
+    const state = get();
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    const def = getWidgetDefinition(widgetId);
+    const pageId =
+      options?.pageId ??
+      profile?.pages[state.activePageIndex]?.id ??
+      profile?.pages[0]?.id ??
+      'page-1';
+    const monitorId = options?.monitorId ?? profile?.monitorId ?? 'DISPLAY1';
+
+    const defaults: Record<string, unknown> = {};
+    if (def) {
+      for (const field of def.settingsSchema) {
+        if (!field.secret) {
+          defaults[field.key] = field.defaultValue;
+        }
+      }
+    }
+
+    const pageWidgets = state.widgets.filter((w) => w.pageId === pageId && !w.poppedOut);
+    const maxY = pageWidgets.reduce((acc, w) => Math.max(acc, w.layout.y + w.layout.h), 0);
+
+    const instance: WidgetInstance = {
+      instanceId: createId(widgetId),
+      widgetId,
+      title: def?.name ?? widgetId,
+      enabled: true,
+      monitorId,
+      pageId,
+      layout: {
+        x: 0,
+        y: maxY,
+        w: def?.defaultSize.w ?? 6,
+        h: def?.defaultSize.h ?? 4,
+      },
+      settings: defaults,
+      poppedOut: false,
+    };
+
+    set({
+      widgets: [...state.widgets, instance],
+      studioSelectedInstanceId: instance.instanceId,
+    });
+    schedulePersist(get);
+    return instance;
+  },
+
+  duplicateWidget(instanceId) {
+    const original = get().widgets.find((w) => w.instanceId === instanceId);
+    if (!original) return null;
+
+    const copy: WidgetInstance = {
+      ...original,
+      instanceId: createId(original.widgetId),
+      title: `${original.title ?? original.widgetId} (copia)`,
+      poppedOut: false,
+      desktopBounds: undefined,
+      layout: {
+        ...original.layout,
+        y: original.layout.y + original.layout.h,
+      },
+      settings: { ...original.settings },
+      styleOverride: original.styleOverride
+        ? {
+            ...original.styleOverride,
+            visibility: original.styleOverride.visibility
+              ? { ...original.styleOverride.visibility }
+              : undefined,
+          }
+        : undefined,
+    };
+
+    set((state) => ({
+      widgets: [...state.widgets, copy],
+      studioSelectedInstanceId: copy.instanceId,
+    }));
+    schedulePersist(get);
+    return copy;
+  },
+
+  removeWidget(instanceId) {
+    const target = get().widgets.find((w) => w.instanceId === instanceId);
+    if (target?.poppedOut) {
+      void platform.windows.closeDesktopWidget(instanceId);
+    }
+    void platform.secrets.deleteInstanceSecrets(instanceId);
+
+    set((state) => {
+      const nextWidgets = state.widgets.filter((w) => w.instanceId !== instanceId);
+      const nextSecrets = { ...state.secretsCache };
+      for (const k of Object.keys(nextSecrets)) {
+        if (k.startsWith(`${instanceId}:`)) {
+          delete nextSecrets[k];
+        }
+      }
+      return {
+        widgets: nextWidgets,
+        secretsCache: nextSecrets,
+        studioSelectedInstanceId:
+          state.studioSelectedInstanceId === instanceId
+            ? nextWidgets[0]?.instanceId ?? null
+            : state.studioSelectedInstanceId,
+      };
+    });
+    schedulePersist(get);
+  },
+
+  toggleWidgetEnabled(instanceId, enabled) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId
+          ? { ...w, enabled: enabled !== undefined ? enabled : !w.enabled }
+          : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  assignWidgetMonitor(instanceId, monitorId) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, monitorId } : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  updateWidgetTitle(instanceId, title) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, title } : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  updateWidgetLayout(items) {
+    const byId = new Map(items.map((item) => [item.i, item]));
+    let changed = false;
+    set((state) => ({
+      widgets: state.widgets.map((w) => {
+        const next = byId.get(w.instanceId);
+        if (!next) return w;
+        if (
+          w.layout.x === next.x &&
+          w.layout.y === next.y &&
+          w.layout.w === next.w &&
+          w.layout.h === next.h
+        ) {
+          return w;
+        }
+        changed = true;
+        return {
+          ...w,
+          layout: { x: next.x, y: next.y, w: next.w, h: next.h },
+        };
+      }),
+    }));
+    if (changed) {
+      schedulePersist(get);
+    }
+  },
+
+  updateWidgetSettings(instanceId, patch) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId
+          ? { ...w, settings: { ...w.settings, ...patch } }
+          : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  updateWidgetStyleOverride(instanceId, override) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, styleOverride: override } : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  updateWidgetCustomCss(instanceId, customCss) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, customCss } : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  async popOutWidget(instanceId) {
+    const widget = get().widgets.find((w) => w.instanceId === instanceId);
+    if (!widget) return;
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, poppedOut: true } : w
+      ),
+    }));
+    schedulePersist(get);
+    await platform.windows.openDesktopWidget(instanceId, widget.desktopBounds);
+  },
+
+  async dockWidget(instanceId) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, poppedOut: false } : w
+      ),
+    }));
+    schedulePersist(get);
+    await platform.windows.closeDesktopWidget(instanceId);
+  },
+
+  updateDesktopBounds(instanceId, bounds) {
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId ? { ...w, desktopBounds: bounds } : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  setGlobalTheme(patch) {
+    set((state) => ({
+      profiles: state.profiles.map((p) => {
+        if (p.id !== state.activeProfileId) return p;
+        const { visibility, ...rest } = patch;
+        return {
+          ...p,
+          themePresetId: 'custom',
+          globalTheme: {
+            ...p.globalTheme,
+            ...rest,
+            visibility: {
+              ...p.globalTheme.visibility,
+              ...(visibility ?? {}),
+            },
+          },
+        };
+      }),
+    }));
+    schedulePersist(get);
+  },
+
+  applyThemePreset(presetId) {
+    const preset = get().themePresets.find((pr) => pr.id === presetId);
+    if (!preset) return;
+    set((state) => ({
+      profiles: state.profiles.map((p) =>
+        p.id === state.activeProfileId
+          ? {
+              ...p,
+              themePresetId: preset.id,
+              globalTheme: {
+                ...preset.tokens,
+                visibility: { ...preset.tokens.visibility },
+              },
+            }
+          : p
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  saveCustomPreset(name) {
+    const state = get();
+    const profile = state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
+    const preset: ThemePreset = {
+      id: createId('preset'),
+      name: name.trim() || 'Mi Preset',
+      builtIn: false,
+      tokens: {
+        ...profile.globalTheme,
+        visibility: { ...profile.globalTheme.visibility },
+      },
+    };
+    set((prev) => ({
+      themePresets: [...prev.themePresets, preset],
+      profiles: prev.profiles.map((p) =>
+        p.id === prev.activeProfileId ? { ...p, themePresetId: preset.id } : p
+      ),
+    }));
+    schedulePersist(get);
+    return preset;
+  },
+
+  deleteCustomPreset(presetId) {
+    set((state) => ({
+      themePresets: state.themePresets.filter((p) => p.builtIn || p.id !== presetId),
+    }));
+    schedulePersist(get);
+  },
+
+  setMonitor(monitorId) {
+    set((state) => ({
+      profiles: state.profiles.map((p) =>
+        p.id === state.activeProfileId ? { ...p, monitorId } : p
+      ),
+    }));
+    schedulePersist(get);
+    void platform.windows.moveDashboardToMonitor(monitorId);
+  },
+
+  setResolutionPreset(resolutionPreset) {
+    set((state) => ({
+      profiles: state.profiles.map((p) =>
+        p.id === state.activeProfileId ? { ...p, resolutionPreset } : p
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  async setSecretValue(instanceId, fieldKey, value) {
+    await platform.secrets.set(instanceId, fieldKey, value);
+    const fullKey = makeSecretKey(instanceId, fieldKey);
+    set((state) => {
+      const next = { ...state.secretsCache };
+      if (value === '') {
+        delete next[fullKey];
+      } else {
+        next[fullKey] = value;
+      }
+      return { secretsCache: next };
+    });
+    await platform.events.emitStateUpdated();
+  },
+
+  getSecretValue(instanceId, fieldKey) {
+    const fullKey = makeSecretKey(instanceId, fieldKey);
+    return get().secretsCache[fullKey] ?? '';
+  },
+
+  importLayoutData(profile, widgets) {
+    const sanitizedWidgets = widgets.map((w) => {
+      const def = getWidgetDefinition(w.widgetId);
+      const nextSettings = { ...w.settings };
+      if (def) {
+        for (const field of def.settingsSchema) {
+          if (field.secret) {
+            delete nextSettings[field.key];
+          }
+        }
+      }
+      return { ...w, settings: nextSettings, poppedOut: false };
+    });
+
+    set((state) => {
+      const existingIdx = state.profiles.findIndex((p) => p.id === profile.id);
+      const nextProfiles =
+        existingIdx >= 0
+          ? state.profiles.map((p) => (p.id === profile.id ? profile : p))
+          : [...state.profiles, profile];
+      return {
+        profiles: nextProfiles,
+        activeProfileId: profile.id,
+        activePageIndex: 0,
+        widgets: sanitizedWidgets,
+      };
+    });
+    get().queueMissingSecretsForWidgets(sanitizedWidgets);
+    schedulePersist(get);
+  },
+
+  queueMissingSecretsForWidgets(widgets) {
+    const secretsCache = get().secretsCache;
+    const queue: MissingSecretsEntry[] = [];
+    for (const widget of widgets) {
+      const def = getWidgetDefinition(widget.widgetId);
+      if (!def) continue;
+      const missingFields = def.settingsSchema.filter((field) => {
+        if (!field.secret) return false;
+        const val = secretsCache[makeSecretKey(widget.instanceId, field.key)];
+        return !val;
+      });
+      if (missingFields.length > 0) {
+        queue.push({
+          instanceId: widget.instanceId,
+          widgetName: widget.title || def.name,
+          fields: missingFields,
+        });
+      }
+    }
+    if (queue.length > 0) {
+      set({ missingSecretsQueue: queue });
+    }
+  },
+
+  dismissMissingSecrets() {
+    set({ missingSecretsQueue: [] });
+  },
+}));

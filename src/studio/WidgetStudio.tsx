@@ -1,0 +1,1159 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Code2,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FolderUp,
+  Layers,
+  Monitor,
+  Palette,
+  PinOff,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { WidgetCard } from '../app/WidgetCard.tsx';
+import { SecretPromptModal } from '../app/SecretPromptModal.tsx';
+import { isTauri, platform } from '../core/platform.ts';
+import { getWidgetDefinition, getWidgetsByCategory } from '../core/registry.ts';
+import { useHaloStore } from '../core/store.ts';
+import { FONT_FAMILY_OPTIONS, resolveWidgetTheme } from '../core/theme.ts';
+import type {
+  MonitorInfo,
+  SettingsField,
+  ThemeTokens,
+  WidgetCategory,
+  WidgetVisibilityOptions,
+} from '../core/types.ts';
+import { exportLayout, importLayout, installWidgetPack } from '../sdk/index.ts';
+
+type PreviewMode = 'widget' | '2560x720' | '1920x1080';
+type InspectorTab = 'design' | 'settings' | 'css';
+type ThemeEditScope = 'global' | 'widget';
+
+const CATEGORY_LABELS: Record<WidgetCategory, string> = {
+  sistema: 'Sistema',
+  productividad: 'Productividad',
+  homelab: 'Homelab',
+  multimedia: 'Multimedia',
+  utilidades: 'Utilidades',
+  externos: 'Externos (.halowidget)',
+};
+
+export function WidgetStudio() {
+  const activeProfileId = useHaloStore((s) => s.activeProfileId);
+  const profiles = useHaloStore((s) => s.profiles);
+  const activePageIndex = useHaloStore((s) => s.activePageIndex);
+  const widgets = useHaloStore((s) => s.widgets);
+  const themePresets = useHaloStore((s) => s.themePresets);
+  const selectedId = useHaloStore((s) => s.studioSelectedInstanceId);
+
+  const setSelectedId = useHaloStore((s) => s.setStudioSelectedInstanceId);
+  const addWidget = useHaloStore((s) => s.addWidget);
+  const duplicateWidget = useHaloStore((s) => s.duplicateWidget);
+  const removeWidget = useHaloStore((s) => s.removeWidget);
+  const toggleWidgetEnabled = useHaloStore((s) => s.toggleWidgetEnabled);
+  const assignWidgetMonitor = useHaloStore((s) => s.assignWidgetMonitor);
+  const updateWidgetTitle = useHaloStore((s) => s.updateWidgetTitle);
+  const updateWidgetSettings = useHaloStore((s) => s.updateWidgetSettings);
+  const updateWidgetStyleOverride = useHaloStore((s) => s.updateWidgetStyleOverride);
+  const updateWidgetCustomCss = useHaloStore((s) => s.updateWidgetCustomCss);
+  const popOutWidget = useHaloStore((s) => s.popOutWidget);
+  const dockWidget = useHaloStore((s) => s.dockWidget);
+  const setGlobalTheme = useHaloStore((s) => s.setGlobalTheme);
+  const applyThemePreset = useHaloStore((s) => s.applyThemePreset);
+  const saveCustomPreset = useHaloStore((s) => s.saveCustomPreset);
+  const deleteCustomPreset = useHaloStore((s) => s.deleteCustomPreset);
+  const getSecretValue = useHaloStore((s) => s.getSecretValue);
+  const setSecretValue = useHaloStore((s) => s.setSecretValue);
+  const importLayoutData = useHaloStore((s) => s.importLayoutData);
+
+  const profile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
+  const selectedWidget =
+    widgets.find((w) => w.instanceId === selectedId) ?? widgets[0] ?? null;
+  const selectedDefinition = selectedWidget
+    ? getWidgetDefinition(selectedWidget.widgetId)
+    : undefined;
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showPicker, setShowPicker] = useState(false);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('widget');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('design');
+  const [themeScope, setThemeScope] = useState<ThemeEditScope>('widget');
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [newPresetName, setNewPresetName] = useState('');
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState({ width: 640, height: 420 });
+
+  useEffect(() => {
+    void platform.windows.listMonitors().then(setMonitors).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      setStageSize({
+        width: Math.max(240, el.clientWidth - 32),
+        height: Math.max(200, el.clientHeight - 32),
+      });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const notify = (msg: string) => {
+    setStatusMessage(msg);
+    setTimeout(() => setStatusMessage(null), 3500);
+  };
+
+  const filteredWidgets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return widgets;
+    return widgets.filter((w) => {
+      const def = getWidgetDefinition(w.widgetId);
+      const haystack = `${w.title ?? ''} ${w.widgetId} ${def?.name ?? ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [widgets, searchQuery]);
+
+  const widgetsByCategory = getWidgetsByCategory();
+
+  if (!profile) return null;
+
+  const activeThemeTokens: ThemeTokens =
+    themeScope === 'global' || !selectedWidget
+      ? profile.globalTheme
+      : resolveWidgetTheme(profile.globalTheme, selectedWidget.styleOverride);
+
+  const updateThemeField = <K extends keyof Omit<ThemeTokens, 'visibility'>>(
+    key: K,
+    value: ThemeTokens[K]
+  ) => {
+    if (themeScope === 'global' || !selectedWidget) {
+      setGlobalTheme({ [key]: value });
+    } else {
+      updateWidgetStyleOverride(selectedWidget.instanceId, {
+        ...(selectedWidget.styleOverride ?? {}),
+        [key]: value,
+      });
+    }
+  };
+
+  const updateVisibilityField = (
+    key: keyof WidgetVisibilityOptions,
+    value: boolean
+  ) => {
+    if (themeScope === 'global' || !selectedWidget) {
+      setGlobalTheme({ visibility: { [key]: value } });
+    } else {
+      updateWidgetStyleOverride(selectedWidget.instanceId, {
+        ...(selectedWidget.styleOverride ?? {}),
+        visibility: {
+          ...(selectedWidget.styleOverride?.visibility ?? {}),
+          [key]: value,
+        },
+      });
+    }
+  };
+
+  const handleInstallPack = async () => {
+    const opened = await platform.dialog.openFile({
+      title: 'Instalar paquete .halowidget',
+      filters: [{ name: 'Halo Widget Pack', extensions: ['halowidget', 'zip'] }],
+    });
+    if (!opened) return;
+    const pack = await installWidgetPack(opened.bytes);
+    if (pack) {
+      addWidget(pack.manifest.id);
+      notify(`Widget "${pack.manifest.name}" instalado.`);
+    } else {
+      notify('Soporte completo de paquetes .halowidget listo en SDK.');
+    }
+  };
+
+  const handleExportLayout = async () => {
+    const data = await exportLayout(profile, widgets);
+    const saved = await platform.dialog.saveTextFile({
+      title: 'Exportar layout de Halo Deck',
+      defaultName: `${profile.name.toLowerCase().replace(/\s+/g, '-')}.halolayout`,
+      filters: [{ name: 'Halo Layout', extensions: ['halolayout', 'json'] }],
+      content: JSON.stringify(data, null, 2),
+    });
+    if (saved) {
+      notify('Layout exportado (sin secretos locales).');
+    }
+  };
+
+  const handleImportLayout = async () => {
+    const opened = await platform.dialog.openFile({
+      title: 'Importar layout .halolayout',
+      filters: [{ name: 'Halo Layout', extensions: ['halolayout', 'json'] }],
+    });
+    if (!opened) return;
+    const sdkParsed = await importLayout(opened.text);
+    if (sdkParsed) {
+      importLayoutData(sdkParsed.profile, sdkParsed.widgets);
+      notify('Layout importado correctamente.');
+      return;
+    }
+    try {
+      const parsed = JSON.parse(opened.text) as {
+        profile?: typeof profile;
+        widgets?: typeof widgets;
+      };
+      if (parsed.profile && Array.isArray(parsed.widgets)) {
+        importLayoutData(parsed.profile, parsed.widgets);
+        notify('Layout importado correctamente.');
+      } else {
+        notify('Archivo .halolayout inválido.');
+      }
+    } catch {
+      notify('No se pudo leer el archivo .halolayout.');
+    }
+  };
+
+  const canvasDimensions =
+    previewMode === '2560x720'
+      ? { width: 2560, height: 720, cols: 24 }
+      : { width: 1920, height: 1080, cols: 12 };
+
+  const canvasScale = Math.min(
+    stageSize.width / canvasDimensions.width,
+    stageSize.height / canvasDimensions.height,
+    1
+  );
+
+  const activePage = profile.pages[activePageIndex] ?? profile.pages[0];
+  const previewPageWidgets = widgets.filter(
+    (w) => w.enabled && !w.poppedOut && w.pageId === activePage?.id
+  );
+
+  return (
+    <div className="flex h-screen w-screen flex-col bg-slate-950 text-slate-100">
+      {/* Studio Top Bar */}
+      <header className="flex shrink-0 items-center justify-between border-b border-white/10 bg-slate-900/90 px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          {!isTauri ? (
+            <button
+              type="button"
+              onClick={() => {
+                window.location.hash = '#/';
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Dashboard</span>
+            </button>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-sm font-semibold leading-tight text-white">
+                Halo Deck — Widget Studio
+              </h1>
+              <p className="text-[11px] text-slate-400">
+                Editor visual en vivo · Tema global, widgets de escritorio y secretos aislados
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {statusMessage ? (
+            <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-3 py-1 text-xs text-sky-200">
+              {statusMessage}
+            </span>
+          ) : null}
+          <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-300">
+            Perfil: <strong className="text-white">{profile.name}</strong>
+          </span>
+        </div>
+      </header>
+
+      {/* 3-Column Studio Workspace */}
+      <div className="grid min-h-0 flex-1 grid-cols-[310px_minmax(0,1fr)_360px]">
+        {/* LEFT SIDEBAR: Widgets list + Add + Import/Export */}
+        <aside className="flex min-h-0 flex-col border-r border-white/10 bg-slate-900/50">
+          <div className="space-y-2.5 border-b border-white/10 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Widgets ({widgets.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPicker((v) => !v)}
+                className="flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Añadir Widget</span>
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar widget..."
+                className="w-full rounded-lg border border-white/10 bg-slate-950/80 py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {showPicker ? (
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-sky-300">
+                  Plantillas registradas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowPicker(false)}
+                  className="text-[11px] text-slate-400 hover:text-white"
+                >
+                  Cerrar
+                </button>
+              </div>
+              {(Object.keys(widgetsByCategory) as WidgetCategory[]).map((cat) => {
+                const defs = widgetsByCategory[cat];
+                if (defs.length === 0) return null;
+                return (
+                  <div key={cat} className="space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      {CATEGORY_LABELS[cat]}
+                    </div>
+                    {defs.map((def) => (
+                      <button
+                        key={def.id}
+                        type="button"
+                        onClick={() => {
+                          const created = addWidget(def.id);
+                          setSelectedId(created.instanceId);
+                          setShowPicker(false);
+                        }}
+                        className="flex w-full items-start justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-left transition hover:border-sky-400/50 hover:bg-sky-500/10"
+                      >
+                        <div>
+                          <div className="text-xs font-semibold text-white">{def.name}</div>
+                          <div className="text-[11px] text-slate-400">{def.description}</div>
+                        </div>
+                        <Plus className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+              {filteredWidgets.map((w) => {
+                const isSelected = selectedWidget?.instanceId === w.instanceId;
+                const def = getWidgetDefinition(w.widgetId);
+                return (
+                  <div
+                    key={w.instanceId}
+                    onClick={() => setSelectedId(w.instanceId)}
+                    className={`cursor-pointer rounded-xl border p-2.5 transition ${
+                      isSelected
+                        ? 'border-sky-400/60 bg-sky-500/10 shadow-sm'
+                        : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-white">
+                          {w.title || def?.name || w.widgetId}
+                        </div>
+                        <div className="truncate text-[10px] text-slate-400">
+                          {w.widgetId} · {w.poppedOut ? 'Escritorio' : w.pageId}
+                        </div>
+                      </div>
+
+                      {/* On/Off Switch */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleWidgetEnabled(w.instanceId);
+                        }}
+                        className={`relative h-5 w-9 shrink-0 rounded-full transition ${
+                          w.enabled ? 'bg-sky-500' : 'bg-slate-700'
+                        }`}
+                        title={w.enabled ? 'Activado' : 'Desactivado'}
+                      >
+                        <span
+                          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                            w.enabled ? 'left-[18px]' : 'left-0.5'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div
+                      className="mt-2 flex items-center justify-between gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-1">
+                        <Monitor className="h-3 w-3 shrink-0 text-slate-500" />
+                        <select
+                          value={w.monitorId}
+                          onChange={(e) => assignWidgetMonitor(w.instanceId, e.target.value)}
+                          className="w-full truncate rounded border border-white/10 bg-slate-950/90 px-1.5 py-0.5 text-[10px] text-slate-300 focus:border-sky-400 focus:outline-none"
+                        >
+                          {monitors.length === 0 ? (
+                            <option value={w.monitorId}>{w.monitorId}</option>
+                          ) : (
+                            monitors.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            w.poppedOut
+                              ? void dockWidget(w.instanceId)
+                              : void popOutWidget(w.instanceId)
+                          }
+                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-cyan-300"
+                          title={
+                            w.poppedOut ? 'Volver al Dashboard' : 'Desprender al escritorio'
+                          }
+                        >
+                          {w.poppedOut ? (
+                            <PinOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => duplicateWidget(w.instanceId)}
+                          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-emerald-300"
+                          title="Duplicar"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeWidget(w.instanceId)}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                          title="Eliminar"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Import / Export Footer */}
+          <div className="space-y-2 border-t border-white/10 bg-slate-900/80 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Importar / Exportar
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleInstallPack()}
+                className="flex flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-1.5 py-2 text-[10px] text-slate-200 hover:border-sky-400/40 hover:bg-sky-500/10"
+              >
+                <FolderUp className="h-3.5 w-3.5 text-sky-400" />
+                <span>.halowidget</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleImportLayout()}
+                className="flex flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-1.5 py-2 text-[10px] text-slate-200 hover:border-sky-400/40 hover:bg-sky-500/10"
+              >
+                <Upload className="h-3.5 w-3.5 text-cyan-400" />
+                <span>Importar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportLayout()}
+                className="flex flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-1.5 py-2 text-[10px] text-slate-200 hover:border-sky-400/40 hover:bg-sky-500/10"
+              >
+                <Download className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Exportar</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* CENTER CANVAS: Live Preview */}
+        <section className="flex min-h-0 flex-col bg-[radial-gradient(ellipse_at_center,#111d33_0%,#070b13_70%)]">
+          <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-slate-950/60 px-4 py-2">
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { id: 'widget', label: 'Widget seleccionado' },
+                  { id: '2560x720', label: 'Edge 2560×720' },
+                  { id: '1920x1080', label: 'Monitor 1080p' },
+                ] as { id: PreviewMode; label: string }[]
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPreviewMode(tab.id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    previewMode === tab.id
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <Layers className="h-3.5 w-3.5 text-sky-400" />
+              <span>
+                Vista previa en vivo ({themeScope === 'global' ? 'Tema Global' : 'Override Widget'})
+              </span>
+            </div>
+          </div>
+
+          <div
+            ref={stageRef}
+            className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4"
+          >
+            {previewMode === 'widget' ? (
+              selectedWidget ? (
+                <div
+                  style={{
+                    width: `${Math.min(540, Math.max(300, selectedWidget.layout.w * 46))}px`,
+                    height: `${Math.min(420, Math.max(220, selectedWidget.layout.h * 56))}px`,
+                  }}
+                  className="transition-all duration-200"
+                >
+                  <WidgetCard
+                    instance={selectedWidget}
+                    globalTheme={profile.globalTheme}
+                    isEditMode={false}
+                    showEditOverlay={false}
+                  />
+                </div>
+              ) : (
+                <div className="text-xs text-slate-400">
+                  Selecciona o añade un widget para previsualizarlo.
+                </div>
+              )
+            ) : (
+              <div
+                style={{
+                  width: `${canvasDimensions.width * canvasScale}px`,
+                  height: `${canvasDimensions.height * canvasScale}px`,
+                }}
+                className="relative overflow-hidden rounded-2xl border border-white/15 bg-[radial-gradient(ellipse_at_top,#13233f_0%,#090d16_65%)] shadow-2xl"
+              >
+                <div
+                  style={{
+                    width: `${canvasDimensions.width}px`,
+                    height: `${canvasDimensions.height}px`,
+                    transform: `scale(${canvasScale})`,
+                    transformOrigin: 'top left',
+                  }}
+                  className="grid gap-3 p-4"
+                >
+                  <div
+                    className="grid h-full w-full gap-3"
+                    style={{
+                      gridTemplateColumns: `repeat(${canvasDimensions.cols}, minmax(0, 1fr))`,
+                      gridAutoRows: previewMode === '2560x720' ? '78px' : '110px',
+                    }}
+                  >
+                    {previewPageWidgets.map((w) => {
+                      const colSpan =
+                        previewMode === '2560x720'
+                          ? w.layout.w
+                          : Math.max(3, Math.min(12, Math.round(w.layout.w / 2)));
+                      const colStart =
+                        previewMode === '2560x720'
+                          ? w.layout.x + 1
+                          : Math.min(12 - colSpan + 1, Math.floor(w.layout.x / 2) + 1);
+                      return (
+                        <div
+                          key={w.instanceId}
+                          onClick={() => setSelectedId(w.instanceId)}
+                          style={{
+                            gridColumn: `${colStart} / span ${colSpan}`,
+                            gridRow: `${w.layout.y + 1} / span ${w.layout.h}`,
+                          }}
+                          className={`cursor-pointer rounded-2xl transition ${
+                            selectedWidget?.instanceId === w.instanceId
+                              ? 'ring-2 ring-sky-400'
+                              : ''
+                          }`}
+                        >
+                          <WidgetCard
+                            instance={w}
+                            globalTheme={profile.globalTheme}
+                            isEditMode={false}
+                            showEditOverlay={false}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* RIGHT INSPECTOR: Design | Widget Settings | Custom CSS */}
+        <aside className="flex min-h-0 flex-col border-l border-white/10 bg-slate-900/60">
+          <div className="grid shrink-0 grid-cols-3 border-b border-white/10 bg-slate-950/60 p-1.5">
+            {(
+              [
+                { id: 'design', label: 'Diseño', icon: Palette },
+                { id: 'settings', label: 'Ajustes', icon: Sliders },
+                { id: 'css', label: 'CSS Propio', icon: Code2 },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setInspectorTab(id)}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition ${
+                  inspectorTab === id
+                    ? 'bg-sky-500/20 text-sky-300'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            {inspectorTab === 'design' ? (
+              <div className="space-y-5">
+                {/* Global vs Widget override toggle */}
+                <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Alcance de edición
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setThemeScope('global')}
+                      className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                        themeScope === 'global'
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      Tema Global
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedWidget}
+                      onClick={() => setThemeScope('widget')}
+                      className={`rounded-lg py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                        themeScope === 'widget'
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      Este Widget
+                    </button>
+                  </div>
+
+                  {themeScope === 'widget' && selectedWidget?.styleOverride ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateWidgetStyleOverride(selectedWidget.instanceId, undefined)
+                      }
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Restaurar al tema global</span>
+                    </button>
+                  ) : null}
+                </div>
+
+                {/* Presets */}
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Presets de Tema
+                  </label>
+                  <div className="flex gap-1.5">
+                    <select
+                      value={profile.themePresetId}
+                      onChange={(e) => applyThemePreset(e.target.value)}
+                      className="flex-1 rounded-lg border border-white/10 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                    >
+                      <option value="custom">Personalizado</option>
+                      {themePresets.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.name}
+                        </option>
+                      ))}
+                    </select>
+                    {themePresets.some(
+                      (p) => !p.builtIn && p.id === profile.themePresetId
+                    ) ? (
+                      <button
+                        type="button"
+                        onClick={() => deleteCustomPreset(profile.themePresetId)}
+                        className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 text-rose-300 hover:bg-rose-500/20"
+                        title="Eliminar preset propio"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newPresetName}
+                      onChange={(e) => setNewPresetName(e.target.value)}
+                      placeholder="Nombre del nuevo preset..."
+                      className="flex-1 rounded-lg border border-white/10 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveCustomPreset(newPresetName);
+                        setNewPresetName('');
+                        notify('Preset guardado.');
+                      }}
+                      className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+                    >
+                      <Save className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Guardar</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Colors */}
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Colores
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        ['backgroundColor', 'Fondo'],
+                        ['accentColor', 'Acento'],
+                        ['textColor', 'Texto'],
+                        ['mutedColor', 'Secundario'],
+                        ['borderColor', 'Borde'],
+                      ] as [keyof Omit<ThemeTokens, 'visibility'>, string][]
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="text-slate-300">{label}</span>
+                        <input
+                          type="color"
+                          value={String(activeThemeTokens[key])}
+                          onChange={(e) => updateThemeField(key, e.target.value as never)}
+                          className="h-5 w-7 cursor-pointer rounded border-0 bg-transparent p-0"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Sliders */}
+                <div className="space-y-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Superficie y Geometría
+                  </div>
+                  {(
+                    [
+                      ['opacity', 'Opacidad', 0.1, 1, 0.02, ''],
+                      ['blur', 'Desenfoque (Blur)', 0, 32, 1, 'px'],
+                      ['borderRadius', 'Border Radius', 0, 32, 1, 'px'],
+                      ['borderWidth', 'Grosor de Borde', 0, 3, 1, 'px'],
+                      ['borderOpacity', 'Opacidad Borde', 0, 1, 0.02, ''],
+                      ['fontSizeScale', 'Escala Fuente', 0.75, 1.5, 0.05, '×'],
+                      ['padding', 'Espaciado (Padding)', 6, 28, 1, 'px'],
+                    ] as const
+                  ).map(([key, label, min, max, step, unit]) => {
+                    const val = Number(activeThemeTokens[key]);
+                    return (
+                      <div key={key} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-300">{label}</span>
+                          <span className="font-mono text-[11px] text-sky-300">
+                            {val}
+                            {unit}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={min}
+                          max={max}
+                          step={step}
+                          value={val}
+                          onChange={(e) =>
+                            updateThemeField(key, parseFloat(e.target.value) as never)
+                          }
+                          className="h-1.5 w-full cursor-pointer accent-sky-400"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Font family */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Tipografía
+                  </label>
+                  <select
+                    value={activeThemeTokens.fontFamily}
+                    onChange={(e) => updateThemeField('fontFamily', e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                  >
+                    {FONT_FAMILY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Sub-element toggles */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Sub-elementos del Widget
+                  </div>
+                  {(
+                    [
+                      ['showHeader', 'Mostrar cabecera'],
+                      ['showBorder', 'Mostrar borde'],
+                      ['showShadow', 'Mostrar sombra'],
+                      ['showFooter', 'Mostrar pie de tarjeta'],
+                      ['compactMode', 'Modo compacto'],
+                    ] as [keyof WidgetVisibilityOptions, string][]
+                  ).map(([key, label]) => {
+                    const checked = activeThemeTokens.visibility[key];
+                    return (
+                      <label
+                        key={key}
+                        className="flex cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2 text-xs"
+                      >
+                        <span className="text-slate-200">{label}</span>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => updateVisibilityField(key, e.target.checked)}
+                          className="h-4 w-4 rounded accent-sky-400"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {inspectorTab === 'settings' ? (
+              selectedWidget ? (
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Título del widget
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedWidget.title ?? ''}
+                      onChange={(e) =>
+                        updateWidgetTitle(selectedWidget.instanceId, e.target.value)
+                      }
+                      placeholder={selectedDefinition?.name ?? selectedWidget.widgetId}
+                      className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
+                    />
+                  </div>
+
+                  {!selectedDefinition || selectedDefinition.settingsSchema.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs text-slate-400">
+                      Este widget no tiene campos configurables adicionales.
+                    </div>
+                  ) : (
+                    <div className="space-y-3.5">
+                      {selectedDefinition.settingsSchema.map((field: SettingsField) => {
+                        if (field.secret) {
+                          const secretVal = getSecretValue(selectedWidget.instanceId, field.key);
+                          const secretKey = `${selectedWidget.instanceId}:${field.key}`;
+                          const shown = Boolean(revealedSecrets[secretKey]);
+                          return (
+                            <div
+                              key={field.key}
+                              className="space-y-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-xs font-medium text-slate-200">
+                                  {field.label}
+                                </label>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">
+                                  <ShieldCheck className="h-3 w-3" />
+                                  Guardado solo localmente (tauri-plugin-store)
+                                </span>
+                              </div>
+                              <div className="relative">
+                                <input
+                                  type={shown ? 'text' : 'password'}
+                                  value={secretVal}
+                                  onChange={(e) =>
+                                    void setSecretValue(
+                                      selectedWidget.instanceId,
+                                      field.key,
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder={field.placeholder ?? 'Token secreto local...'}
+                                  className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 pr-9 text-xs text-white focus:border-emerald-400 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedSecrets((prev) => ({
+                                      ...prev,
+                                      [secretKey]: !prev[secretKey],
+                                    }))
+                                  }
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                                >
+                                  {shown ? (
+                                    <EyeOff className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Eye className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                              {field.description ? (
+                                <p className="text-[11px] text-slate-400">{field.description}</p>
+                              ) : null}
+                            </div>
+                          );
+                        }
+
+                        const rawVal =
+                          selectedWidget.settings[field.key] ?? field.defaultValue;
+
+                        if (field.type === 'boolean') {
+                          return (
+                            <label
+                              key={field.key}
+                              className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5"
+                            >
+                              <div>
+                                <div className="text-xs font-medium text-slate-200">
+                                  {field.label}
+                                </div>
+                                {field.description ? (
+                                  <div className="text-[11px] text-slate-400">
+                                    {field.description}
+                                  </div>
+                                ) : null}
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(rawVal)}
+                                onChange={(e) =>
+                                  updateWidgetSettings(selectedWidget.instanceId, {
+                                    [field.key]: e.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 rounded accent-sky-400"
+                              />
+                            </label>
+                          );
+                        }
+
+                        if (field.type === 'select') {
+                          return (
+                            <div key={field.key} className="space-y-1">
+                              <label className="block text-xs font-medium text-slate-300">
+                                {field.label}
+                              </label>
+                              <select
+                                value={String(rawVal ?? '')}
+                                onChange={(e) =>
+                                  updateWidgetSettings(selectedWidget.instanceId, {
+                                    [field.key]: e.target.value,
+                                  })
+                                }
+                                className="w-full rounded-lg border border-white/10 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
+                              >
+                                {(field.options ?? []).map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        }
+
+                        if (field.type === 'color') {
+                          return (
+                            <label
+                              key={field.key}
+                              className="flex items-center justify-between rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-xs"
+                            >
+                              <span className="text-slate-200">{field.label}</span>
+                              <input
+                                type="color"
+                                value={String(rawVal ?? '#38BDF8')}
+                                onChange={(e) =>
+                                  updateWidgetSettings(selectedWidget.instanceId, {
+                                    [field.key]: e.target.value,
+                                  })
+                                }
+                                className="h-6 w-8 cursor-pointer border-0 bg-transparent p-0"
+                              />
+                            </label>
+                          );
+                        }
+
+                        return (
+                          <div key={field.key} className="space-y-1">
+                            <label className="block text-xs font-medium text-slate-300">
+                              {field.label}
+                            </label>
+                            <input
+                              type={
+                                field.type === 'number'
+                                  ? 'number'
+                                  : field.type === 'url'
+                                  ? 'url'
+                                  : 'text'
+                              }
+                              min={field.min}
+                              max={field.max}
+                              step={field.step}
+                              value={String(rawVal ?? '')}
+                              placeholder={field.placeholder}
+                              onChange={(e) =>
+                                updateWidgetSettings(selectedWidget.instanceId, {
+                                  [field.key]:
+                                    field.type === 'number'
+                                      ? Number(e.target.value)
+                                      : e.target.value,
+                                })
+                              }
+                              className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                            />
+                            {field.description ? (
+                              <p className="text-[11px] text-slate-400">{field.description}</p>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-xs text-slate-400">
+                  Selecciona un widget para editar sus ajustes.
+                </div>
+              )
+            ) : null}
+
+            {inspectorTab === 'css' ? (
+              selectedWidget ? (
+                <div className="flex h-full flex-col space-y-3">
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-[11px] text-slate-300">
+                    El CSS se aísla automáticamente bajo{' '}
+                    <code className="rounded bg-white/10 px-1 py-0.5 text-sky-300">
+                      [data-widget-instance="{selectedWidget.instanceId}"]
+                    </code>
+                    . Usa <code className="rounded bg-white/10 px-1 py-0.5">:scope</code> para apuntar a la tarjeta raíz.
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateWidgetCustomCss(
+                          selectedWidget.instanceId,
+                          `:scope {\n  box-shadow: 0 0 24px rgba(56, 189, 248, 0.25);\n}`
+                        )
+                      }
+                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-300 hover:bg-white/10"
+                    >
+                      Glow Neón
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateWidgetCustomCss(
+                          selectedWidget.instanceId,
+                          `:scope * {\n  font-variant-numeric: tabular-nums;\n}`
+                        )
+                      }
+                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-300 hover:bg-white/10"
+                    >
+                      Números Tabulares
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateWidgetCustomCss(selectedWidget.instanceId, '')}
+                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-rose-300 hover:bg-rose-500/10"
+                    >
+                      Limpiar CSS
+                    </button>
+                  </div>
+
+                  <textarea
+                    value={selectedWidget.customCss ?? ''}
+                    onChange={(e) =>
+                      updateWidgetCustomCss(selectedWidget.instanceId, e.target.value)
+                    }
+                    placeholder={`:scope {\n  /* Tu CSS aislado */\n}`}
+                    spellCheck={false}
+                    className="min-h-[260px] flex-1 resize-none rounded-xl border border-white/15 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-sky-100 placeholder-slate-600 focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <div className="text-xs text-slate-400">
+                  Selecciona un widget para editar su CSS propio.
+                </div>
+              )
+            ) : null}
+          </div>
+        </aside>
+      </div>
+
+      <SecretPromptModal />
+    </div>
+  );
+}
