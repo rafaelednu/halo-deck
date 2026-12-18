@@ -45,7 +45,7 @@ mod win_impl {
 
         let app_name = session
             .SourceAppUserModelId()
-            .map(|s| s.to_string())
+            .map(|s| s.to_string_lossy())
             .unwrap_or_default();
 
         let is_playing = session
@@ -57,9 +57,9 @@ mod win_impl {
         let (title, artist, album) = match session.TryGetMediaPropertiesAsync() {
             Ok(props_op) => match props_op.join() {
                 Ok(props) => (
-                    props.Title().map(|s| s.to_string()).unwrap_or_default(),
-                    props.Artist().map(|s| s.to_string()).unwrap_or_default(),
-                    props.AlbumTitle().map(|s| s.to_string()).unwrap_or_default(),
+                    props.Title().map(|s| s.to_string_lossy()).unwrap_or_default(),
+                    props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default(),
+                    props.AlbumTitle().map(|s| s.to_string_lossy()).unwrap_or_default(),
                 ),
                 Err(_) => (String::new(), String::new(), String::new()),
             },
