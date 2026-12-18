@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "tauri": "tauri",
     "pack:widget": "node scripts/pack-widget.mjs"
   },
   "dependencies": {
