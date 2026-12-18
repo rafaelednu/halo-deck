@@ -195,6 +195,7 @@ export interface MediaSession {
   artist: string;
   album: string;
   appName: string;
+  thumbnail?: string | null;
   isPlaying: boolean;
   hasSession: boolean;
 }

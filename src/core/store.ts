@@ -533,10 +533,7 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
   },
 
   removeWidget(instanceId) {
-    const target = get().widgets.find((w) => w.instanceId === instanceId);
-    if (target?.poppedOut) {
-      void platform.windows.closeDesktopWidget(instanceId);
-    }
+    void platform.windows.closeDesktopWidget(instanceId);
     void platform.secrets.deleteInstanceSecrets(instanceId);
 
     set((state) => {
@@ -581,7 +578,7 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
         resolveWidgetLayer(target, profile),
         Boolean(target.locked)
       );
-    } else if (!nextEnabled && target.poppedOut) {
+    } else if (!nextEnabled) {
       void platform.windows.closeDesktopWidget(instanceId);
     }
   },

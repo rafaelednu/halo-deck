@@ -24,6 +24,38 @@ const EQUALIZER_BARS = [
   { delay: '210ms', duration: '610ms', minH: 30, maxH: 95 },
 ];
 
+function formatAppName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  let candidate = trimmed;
+  if (candidate.includes('!')) {
+    candidate = candidate.split('!').pop() || candidate;
+  }
+  candidate = candidate.replace(/\.exe$/i, '');
+  if (candidate.includes('.')) {
+    const lower = candidate.toLowerCase();
+    if (lower.includes('spotify')) return 'Spotify';
+    if (lower.includes('tidal')) return 'TIDAL';
+    if (lower.includes('applemusic') || lower.includes('itunes')) return 'Apple Music';
+    if (lower.includes('youtube')) return 'YouTube';
+    if (lower.includes('vlc')) return 'VLC';
+    candidate = candidate.split('.').pop() || candidate;
+  }
+  const map: Record<string, string> = {
+    spotify: 'Spotify',
+    msedge: 'Edge',
+    chrome: 'Chrome',
+    firefox: 'Firefox',
+    brave: 'Brave',
+    opera: 'Opera',
+    vlc: 'VLC',
+    foobar2000: 'foobar2000',
+    musicbee: 'MusicBee',
+  };
+  const key = candidate.toLowerCase();
+  return map[key] ?? candidate.charAt(0).toUpperCase() + candidate.slice(1);
+}
+
 function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
   const showAudioDevices = instance.settings.showAudioDevices !== false;
   const showVolumeControls = instance.settings.showVolumeControls !== false;
@@ -37,8 +69,24 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
   const [optimisticVolPercent, setOptimisticVolPercent] = useState<number | null>(null);
   const [pendingAction, setPendingAction] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [boxSize, setBoxSize] = useState({ width: 0, height: 0 });
 
+  const containerRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      setBoxSize({ width: rect.width, height: rect.height });
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const refreshState = useCallback(async () => {
     try {
@@ -148,6 +196,9 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
 
   const compact = resolvedTheme.visibility.compactMode;
   const isPlaying = Boolean(media?.hasSession && media?.isPlaying);
+  const friendlyApp = media?.appName ? formatAppName(media.appName) : '';
+  const hasThumbnail = Boolean(media?.hasSession && media?.thumbnail);
+  const artSizePx = compact ? 44 : boxSize.height >= 250 ? 78 : boxSize.height >= 200 ? 64 : 52;
   const currentVolPercent =
     optimisticVolPercent !== null
       ? optimisticVolPercent
@@ -160,7 +211,7 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
   }, [currentVolPercent, resolvedTheme.accentColor]);
 
   return (
-    <div className="flex h-full w-full min-h-0 flex-col justify-between gap-2 overflow-hidden">
+    <div ref={containerRef} className="flex h-full w-full min-h-0 flex-col gap-2 overflow-hidden">
       <style>{`
         @keyframes haloEqPulse {
           0%, 100% { transform: scaleY(0.28); }
@@ -170,19 +221,58 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
 
       {/* Now Playing + Transport */}
       <div
-        className={`flex min-h-0 items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] ${
-          compact ? 'px-2.5 py-2' : 'px-3 py-2.5'
+        className={`relative flex min-h-0 flex-1 items-center justify-between gap-3 overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] ${
+          compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
         }`}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          {/* Equalizer / Disc Box */}
+        {hasThumbnail && media?.thumbnail ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 scale-125 bg-cover bg-center opacity-25 blur-2xl"
+              style={{ backgroundImage: `url(${media.thumbnail})` }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/60 via-slate-950/45 to-slate-950/70"
+            />
+          </>
+        ) : null}
+
+        <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3">
+          {/* Album Art / Equalizer Box */}
           <div
-            className={`relative flex shrink-0 items-end justify-center gap-[3px] overflow-hidden rounded-lg border border-white/10 bg-black/30 ${
-              compact ? 'h-9 w-9 p-1.5' : 'h-11 w-11 p-2'
-            }`}
+            className="relative flex shrink-0 items-end justify-center gap-[3px] overflow-hidden rounded-xl border border-white/15 bg-black/35 shadow-lg"
+            style={{
+              width: `${artSizePx}px`,
+              height: `${artSizePx}px`,
+              padding: hasThumbnail ? 0 : compact ? '6px' : '9px',
+            }}
             aria-hidden="true"
           >
-            {media?.hasSession ? (
+            {hasThumbnail && media?.thumbnail ? (
+              <>
+                <img
+                  src={media.thumbnail}
+                  alt={media.title || 'Carátula'}
+                  className="h-full w-full object-cover"
+                />
+                {isPlaying ? (
+                  <div className="absolute bottom-1 right-1 flex items-end gap-[2px] rounded-md bg-black/65 px-1 py-0.5 backdrop-blur-sm">
+                    {EQUALIZER_BARS.slice(0, 3).map((bar, idx) => (
+                      <span
+                        key={idx}
+                        className="h-2.5 w-[2px] origin-bottom rounded-full"
+                        style={{
+                          backgroundColor: resolvedTheme.accentColor,
+                          animation: `haloEqPulse ${bar.duration} ease-in-out ${bar.delay} infinite`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            ) : media?.hasSession ? (
               EQUALIZER_BARS.map((bar, idx) => (
                 <span
                   key={idx}
@@ -209,26 +299,29 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span
-                className="truncate text-[0.92em] font-semibold leading-tight"
-                style={{ color: resolvedTheme.textColor }}
+                className="truncate font-semibold leading-tight"
+                style={{
+                  color: resolvedTheme.textColor,
+                  fontSize: boxSize.height >= 240 ? '1.06em' : '0.95em',
+                }}
                 title={media?.hasSession ? media.title : 'Sin reproducción activa'}
               >
                 {media?.hasSession && media.title
                   ? media.title
                   : 'Sin reproducción activa'}
               </span>
-              {media?.hasSession && media.appName ? (
+              {media?.hasSession && friendlyApp ? (
                 <span
-                  className="shrink-0 rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0.5 text-[0.65em] font-medium"
+                  className="shrink-0 rounded-full border border-white/10 bg-white/[0.08] px-2 py-0.5 text-[0.65em] font-semibold tracking-wide"
                   style={{ color: resolvedTheme.accentColor }}
                 >
-                  {media.appName.replace(/\.exe$/i, '')}
+                  {friendlyApp}
                 </span>
               ) : null}
             </div>
 
             <div
-              className="mt-0.5 truncate text-[0.76em]"
+              className="mt-1 truncate text-[0.78em]"
               style={{ color: resolvedTheme.mutedColor }}
             >
               {media?.hasSession
@@ -240,12 +333,12 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
         </div>
 
         {/* Transport Controls */}
-        <div className="halo-no-drag flex shrink-0 items-center gap-1">
+        <div className="halo-no-drag relative z-10 flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             disabled={pendingAction}
             onClick={() => void handleMediaControl('previous')}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] transition hover:bg-white/10 active:scale-95 disabled:opacity-50"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] transition hover:bg-white/15 active:scale-95 disabled:opacity-50"
             style={{ color: resolvedTheme.textColor }}
             title="Anterior"
             aria-label="Pista anterior"
@@ -256,7 +349,7 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
             type="button"
             disabled={pendingAction}
             onClick={() => void handleMediaControl('play_pause')}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 shadow-md transition hover:brightness-110 active:scale-95 disabled:opacity-50"
             style={{
               backgroundColor: resolvedTheme.accentColor,
               color: '#09111a',
@@ -274,7 +367,7 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
             type="button"
             disabled={pendingAction}
             onClick={() => void handleMediaControl('next')}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] transition hover:bg-white/10 active:scale-95 disabled:opacity-50"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] transition hover:bg-white/15 active:scale-95 disabled:opacity-50"
             style={{ color: resolvedTheme.textColor }}
             title="Siguiente"
             aria-label="Siguiente pista"
@@ -287,7 +380,7 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
       {/* Volume & Output Device Section */}
       {(showVolumeControls || showAudioDevices) && (
         <div
-          className={`flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.025] ${
+          className={`flex shrink-0 flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.025] ${
             compact ? 'px-2.5 py-2' : 'px-3 py-2.5'
           }`}
         >

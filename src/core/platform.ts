@@ -70,7 +70,8 @@ let mockMediaState: MediaSession = {
   title: 'Midnight City (Synthwave Mix)',
   artist: 'M83 · Halo Radio',
   album: 'Hurry Up, Were Dreaming',
-  appName: 'Spotify.exe',
+  appName: 'Spotify',
+  thumbnail: null,
   isPlaying: true,
   hasSession: true,
 };
