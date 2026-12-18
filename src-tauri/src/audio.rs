@@ -272,26 +272,36 @@ mod win_impl {
 }
 
 #[tauri::command]
-pub fn audio_state() -> Result<AudioState, String> {
-    win_impl::get_audio_state()
+pub async fn audio_state() -> Result<AudioState, String> {
+    tauri::async_runtime::spawn_blocking(win_impl::get_audio_state)
+        .await
+        .map_err(|e| format!("audio_state task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn audio_set_volume(volume: f32) -> Result<AudioState, String> {
-    win_impl::set_volume(volume)
+pub async fn audio_set_volume(volume: f32) -> Result<AudioState, String> {
+    tauri::async_runtime::spawn_blocking(move || win_impl::set_volume(volume))
+        .await
+        .map_err(|e| format!("audio_set_volume task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn audio_step_volume(delta: f32) -> Result<AudioState, String> {
-    win_impl::step_volume(delta)
+pub async fn audio_step_volume(delta: f32) -> Result<AudioState, String> {
+    tauri::async_runtime::spawn_blocking(move || win_impl::step_volume(delta))
+        .await
+        .map_err(|e| format!("audio_step_volume task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn audio_toggle_mute() -> Result<AudioState, String> {
-    win_impl::toggle_mute()
+pub async fn audio_toggle_mute() -> Result<AudioState, String> {
+    tauri::async_runtime::spawn_blocking(win_impl::toggle_mute)
+        .await
+        .map_err(|e| format!("audio_toggle_mute task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn audio_set_default_device(device_id: String) -> Result<AudioState, String> {
-    win_impl::set_default_device(&device_id)
+pub async fn audio_set_default_device(device_id: String) -> Result<AudioState, String> {
+    tauri::async_runtime::spawn_blocking(move || win_impl::set_default_device(&device_id))
+        .await
+        .map_err(|e| format!("audio_set_default_device task error: {e}"))?
 }

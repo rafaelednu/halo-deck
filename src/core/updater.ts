@@ -2,7 +2,7 @@ import { isTauri, platform } from './platform.ts';
 import type { UpdateInfo } from './types.ts';
 
 const REPO_LATEST_RELEASE_API = 'https://api.github.com/repos/rafaelednu/halo-deck/releases/latest';
-const FALLBACK_VERSION = '0.2.0';
+const FALLBACK_VERSION = '0.2.1';
 
 interface GitHubReleaseAsset {
   name?: string;

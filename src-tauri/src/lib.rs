@@ -47,7 +47,7 @@ fn sanitize_widget_label(instance_id: &str) -> String {
 }
 
 #[tauri::command]
-fn list_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorInfo>, String> {
+async fn list_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorInfo>, String> {
     let primary_name = app
         .primary_monitor()
         .ok()
@@ -94,7 +94,7 @@ fn list_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorInfo>, String> {
 }
 
 #[tauri::command]
-fn move_dashboard_to_monitor(app: tauri::AppHandle, monitor_id: String) -> Result<(), String> {
+async fn move_dashboard_to_monitor(app: tauri::AppHandle, monitor_id: String) -> Result<(), String> {
     let Some(main_win) = app.get_webview_window("main") else {
         return Err("Main dashboard window not found".to_string());
     };
@@ -119,7 +119,7 @@ fn move_dashboard_to_monitor(app: tauri::AppHandle, monitor_id: String) -> Resul
 }
 
 #[tauri::command]
-fn open_studio_window(app: tauri::AppHandle, instance_id: Option<String>) -> Result<(), String> {
+async fn open_studio_window(app: tauri::AppHandle, instance_id: Option<String>) -> Result<(), String> {
     if let Some(id) = instance_id {
         if let Ok(store) = app.store("state.json") {
             let _ = store.set("studio_selected_instance_id", serde_json::Value::String(id));
@@ -152,7 +152,7 @@ fn open_studio_window(app: tauri::AppHandle, instance_id: Option<String>) -> Res
 }
 
 #[tauri::command]
-fn open_widget_window(
+async fn open_widget_window(
     app: tauri::AppHandle,
     instance_id: String,
     bounds: Option<DesktopBounds>,
@@ -180,6 +180,7 @@ fn open_widget_window(
         .initialization_script(&init_script)
         .decorations(false)
         .transparent(true)
+        .shadow(false)
         .skip_taskbar(true)
         .always_on_bottom(layer_str == "desktop")
         .always_on_top(layer_str == "always-on-top")
@@ -201,7 +202,7 @@ fn open_widget_window(
 }
 
 #[tauri::command]
-fn close_widget_window(app: tauri::AppHandle, instance_id: String) -> Result<(), String> {
+async fn close_widget_window(app: tauri::AppHandle, instance_id: String) -> Result<(), String> {
     let label = sanitize_widget_label(&instance_id);
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.close();
@@ -210,7 +211,7 @@ fn close_widget_window(app: tauri::AppHandle, instance_id: String) -> Result<(),
 }
 
 #[tauri::command]
-fn pin_widget_to_desktop(app: tauri::AppHandle, label: String, layer: Option<String>) -> Result<(), String> {
+async fn pin_widget_to_desktop(app: tauri::AppHandle, label: String, layer: Option<String>) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(&label) {
         desktop_pin::apply_widget_layer(&win, layer.as_deref().unwrap_or("desktop"))?;
     }
@@ -218,7 +219,7 @@ fn pin_widget_to_desktop(app: tauri::AppHandle, label: String, layer: Option<Str
 }
 
 #[tauri::command]
-fn set_widget_window_layer(
+async fn set_widget_window_layer(
     app: tauri::AppHandle,
     instance_id: String,
     layer: String,
@@ -233,7 +234,7 @@ fn set_widget_window_layer(
 }
 
 #[tauri::command]
-fn set_widget_window_locked(
+async fn set_widget_window_locked(
     app: tauri::AppHandle,
     instance_id: String,
     locked: bool,
@@ -246,7 +247,7 @@ fn set_widget_window_locked(
 }
 
 #[tauri::command]
-fn show_main_window(app: tauri::AppHandle) -> Result<(), String> {
+async fn show_main_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.show();
         let _ = main_win.unminimize();
@@ -256,7 +257,7 @@ fn show_main_window(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn hide_main_window(app: tauri::AppHandle) -> Result<(), String> {
+async fn hide_main_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.hide();
     }
@@ -264,7 +265,7 @@ fn hide_main_window(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn save_and_run_installer(
+async fn save_and_run_installer(
     app: tauri::AppHandle,
     file_name: String,
     bytes: Vec<u8>,
@@ -297,7 +298,7 @@ fn save_and_run_installer(
 }
 
 #[tauri::command]
-fn launch_target(target: String) -> Result<(), String> {
+async fn launch_target(target: String) -> Result<(), String> {
     let trimmed = target.trim();
     if trimmed.is_empty() {
         return Err("Empty launch target".to_string());
@@ -368,7 +369,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open_studio" => {
-                let _ = open_studio_window(app.clone(), None);
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = open_studio_window(handle, None).await;
+                });
             }
             "open_dashboard" => {
                 if let Some(main_win) = app.get_webview_window("main") {
@@ -387,8 +391,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = app.emit("halo-toggle-lock-all", ());
             }
             "check_updates" => {
-                let _ = open_studio_window(app.clone(), None);
-                let _ = app.emit("halo-check-updates", ());
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = open_studio_window(handle.clone(), None).await;
+                    let _ = handle.emit("halo-check-updates", ());
+                });
             }
             "toggle_autostart" => {
                 let manager = app.autolaunch();
@@ -412,7 +419,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                let _ = open_studio_window(tray.app_handle().clone(), None);
+                let handle = tray.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = open_studio_window(handle, None).await;
+                });
             }
         });
 

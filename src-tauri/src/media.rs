@@ -140,11 +140,15 @@ mod win_impl {
 }
 
 #[tauri::command]
-pub fn media_session() -> MediaSession {
-    win_impl::get_session()
+pub async fn media_session() -> Result<MediaSession, String> {
+    tauri::async_runtime::spawn_blocking(win_impl::get_session)
+        .await
+        .map_err(|e| format!("media_session task error: {e}"))
 }
 
 #[tauri::command]
-pub fn media_control(action: String) -> Result<(), String> {
-    win_impl::control(&action)
+pub async fn media_control(action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || win_impl::control(&action))
+        .await
+        .map_err(|e| format!("media_control task error: {e}"))?
 }

@@ -191,6 +191,6 @@ impl MetricsState {
 }
 
 #[tauri::command]
-pub fn system_metrics(state: tauri::State<'_, MetricsState>) -> Result<SystemMetrics, String> {
+pub async fn system_metrics(state: tauri::State<'_, MetricsState>) -> Result<SystemMetrics, String> {
     state.collect()
 }
