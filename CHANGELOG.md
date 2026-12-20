@@ -5,6 +5,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+### Added
+- **Widget LoL Companion + Motor Situacional Dinámico:** integración con la Live Client Data API (`127.0.0.1:2999/liveclientdata/allgamedata`) leyendo `allPlayers` (campeones enemigos, KDA e ítems comprados).
+- Recomendaciones automáticas en vivo para **Botas** y **1–2 ítems situacionales** según 5 reglas locales (alta curación/corta-curas por rol AD/AP/Tanque, 2+ enemigos con armadura/penetración, predominio AP o mago fed/RM, alto CC enemigo y asesinos enemigos con ventaja/Ángel Guardián o Zhonya).
+- Etiquetas breves de motivo y tooltips detallados debajo de cada ítem dinámico, más badge visual **`NUEVO`** cuando una recomendación cambia durante la partida.
+- Reglas editables en `src/widgets/lol-companion/rules.json` y desde **Widget Studio** (`rulesJson`), además de modo simulación con escenarios interactivos en `src/core/platform.ts`.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added
