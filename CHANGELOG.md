@@ -1,0 +1,51 @@
+# Changelog
+
+Todos los cambios notables en **Halo Deck** se documentan en este archivo.
+El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y este proyecto usa [Semantic Versioning](https://semver.org/lang/es/).
+
+## [Unreleased]
+
+### Added
+- `AGENTS.md`: workflow obligatorio para cambios, validaciones CI, higiene de secretos y releases (compatible con cualquier IA).
+- `CHANGELOG.md`: historial estructurado basado en los tags reales del repositorio.
+- `scripts/release.ps1`: automatización de versionado sincronizado (`package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`), checks de CI, commit, tag anotado `vX.Y.Z` y push para disparar GitHub Actions.
+- Reglas adicionales en `.gitignore` (`secrets.json`, `state.json`, `*.halolayout`, `desktop_*.png`).
+
+## [0.2.2] - 2026-12-18
+
+### Added
+- Eliminación de widgets con clic derecho.
+- Redimensionado desde los 8 bordes en ventanas de widgets sueltos.
+- Carátula de álbum (album art) en vivo desde Windows SMTC (Spotify).
+
+### Changed
+- Layouts responsivos pulidos para los widgets de Reloj y Multimedia.
+
+## [0.2.1] - 2026-12-18
+
+### Fixed
+- Deadlock en Windows WebView2 dentro de Widget Studio y ventanas de widgets sueltos al convertir comandos Tauri de ventanas, multimedia, audio y métricas a `async`.
+
+## [0.2.0] - 2026-12-18
+
+### Added
+- Ventanas de escritorio independientes para widgets con control de orden Z (`Z-order`) y bloqueo de posición.
+- Actualizador automático integrado dentro de la aplicación (in-app auto-updater).
+
+### Fixed
+- Ventana en blanco en Widget Studio (`#/studio`).
+
+## [0.1.1] - 2026-12-18
+
+### Fixed
+- Bloqueo al iniciar la aplicación cuando no existe `secrets.json`.
+- Alineación de versiones de plugins Rust de Tauri con sus paquetes npm y adición del script `tauri` en `package.json`.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+- Estructura inicial de **Halo Deck** (`Tauri v2 + Rust + React + TypeScript`).
+- **Widget Studio**, motor de temas global y por instancia, CSS aislado, soporte audio/SMTC y anclaje resistente a `Win+D`.
+- Widgets integrados (Reloj, Calendario, Clima Open-Meteo, Sistema y Red, Multimedia, Notas Memos, Homelab, Accesos, Web, Marco de fotos, Temporizador).
+- SDK y empaquetado de widgets compartibles (`.halowidget`, `scripts/pack-widget.mjs`).
+- Pipelines de GitHub Actions: `ci.yml` y `release.yml` (NSIS y MSI en Windows).

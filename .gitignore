@@ -12,6 +12,10 @@ dist
 dist-ssr
 src-tauri/target
 *.halowidget
+*.halolayout
+secrets.json
+state.json
+desktop_*.png
 .env*
 *.local
 
