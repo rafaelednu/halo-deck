@@ -5,6 +5,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **Widget Discord (IPC/RPC local):** nuevo widget glassmorphism de 2 columnas + header y footer para controlar Discord Desktop en tiempo real (`discord_connect`, `discord_get_state`, `discord_select_guild`, `discord_set_mute`, `discord_set_deafen`, `discord_select_voice_channel`, `discord_set_user_volume`, `discord_set_user_mute`).
+- Tira vertical de servidores, lista de canales de texto/voz, participantes del canal de voz con anillo verde al hablar (`#34D399`), sliders de volumen individual (`0%–200%`), silencio por usuario y controles propios (mute, deafen, desconectar y acceso a ajustes).
+- Credenciales locales (`clientId` y `accessToken`) aisladas en `secrets.json`, mocks interactivos en `src/core/platform.ts` para vista previa en navegador y toggles en **Widget Studio** para ocultar/mostrar servidores, canales o sliders de volumen.
+
+### Fixed
+- **Widget Studio:** la vista previa individual ahora respeta el ancho/alto disponible del panel central para evitar recortes en ventanas medianas.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
