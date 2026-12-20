@@ -1,6 +1,10 @@
 import type {
   AudioState,
   DesktopBounds,
+  DiscordChannel,
+  DiscordGuild,
+  DiscordState,
+  DiscordVoiceParticipant,
   MediaSession,
   MonitorInfo,
   SystemMetrics,
@@ -91,6 +95,115 @@ let mockAudioState: AudioState = {
 let mockNetRxTotal = 1_482_931_200;
 let mockNetTxTotal = 428_109_824;
 const mockStartTime = Date.now() - 4 * 3600 * 1000 - 22 * 60 * 1000;
+
+// Browser mock state for Discord Local IPC preview
+const MOCK_DISCORD_GUILDS: DiscordGuild[] = [
+  { id: 'guild-1', name: 'Halo HQ', initials: '1', iconUrl: null },
+  { id: 'guild-2', name: 'Gaming Squad', initials: '2', iconUrl: null },
+  { id: 'guild-3', name: 'Homelab Dev', initials: '3', iconUrl: null },
+  { id: 'guild-4', name: 'Stream Hub', initials: '4', iconUrl: null },
+];
+
+const MOCK_DISCORD_CHANNELS_BY_GUILD: Record<string, DiscordChannel[]> = {
+  'guild-1': [
+    { id: 'ch-1-gen', guildId: 'guild-1', name: 'general', kind: 'text' },
+    { id: 'ch-1-dev', guildId: 'guild-1', name: 'releases', kind: 'text' },
+    { id: 'vc-1-lounge', guildId: 'guild-1', name: 'Lounge', kind: 'voice', userCount: 2 },
+  ],
+  'guild-2': [
+    { id: 'ch-2-gen', guildId: 'guild-2', name: 'general', kind: 'text' },
+    { id: 'ch-2-clips', guildId: 'guild-2', name: 'clips', kind: 'text' },
+    { id: 'ch-2-news', guildId: 'guild-2', name: 'anuncios', kind: 'text' },
+    { id: 'vc-2-gaming', guildId: 'guild-2', name: 'Sala Gaming', kind: 'voice', userCount: 4 },
+    { id: 'vc-2-chill', guildId: 'guild-2', name: 'Chill & Música', kind: 'voice', userCount: 1 },
+  ],
+  'guild-3': [
+    { id: 'ch-3-gen', guildId: 'guild-3', name: 'proxmox', kind: 'text' },
+    { id: 'ch-3-docker', guildId: 'guild-3', name: 'docker-logs', kind: 'text' },
+    { id: 'vc-3-ops', guildId: 'guild-3', name: 'War Room', kind: 'voice', userCount: 2 },
+  ],
+  'guild-4': [
+    { id: 'ch-4-gen', guildId: 'guild-4', name: 'chat-stream', kind: 'text' },
+    { id: 'vc-4-live', guildId: 'guild-4', name: 'Cabina Live', kind: 'voice', userCount: 3 },
+  ],
+};
+
+let mockDiscordParticipants: DiscordVoiceParticipant[] = [
+  {
+    userId: 'u-rafa',
+    username: 'rafaelednu',
+    displayName: 'Rafaelednu',
+    avatarUrl: null,
+    volume: 100,
+    muted: false,
+    deafened: false,
+    speaking: true,
+  },
+  {
+    userId: 'u-carlos',
+    username: 'carlosg',
+    displayName: 'CarlosG',
+    avatarUrl: null,
+    volume: 85,
+    muted: false,
+    deafened: false,
+    speaking: false,
+  },
+  {
+    userId: 'u-alex',
+    username: 'alex_99',
+    displayName: 'Alex_99',
+    avatarUrl: null,
+    volume: 120,
+    muted: false,
+    deafened: false,
+    speaking: false,
+  },
+  {
+    userId: 'u-daniela',
+    username: 'daniela',
+    displayName: 'Daniela',
+    avatarUrl: null,
+    volume: 75,
+    muted: false,
+    deafened: false,
+    speaking: false,
+  },
+];
+
+let mockDiscordState: DiscordState = {
+  connected: true,
+  connecting: false,
+  latencyMs: 24,
+  error: null,
+  guilds: MOCK_DISCORD_GUILDS,
+  selectedGuildId: 'guild-2',
+  channels: MOCK_DISCORD_CHANNELS_BY_GUILD['guild-2'],
+  activeVoiceChannelId: 'vc-2-gaming',
+  activeVoiceChannelName: 'Sala Gaming',
+  participants: mockDiscordParticipants,
+  selfUser: {
+    userId: 'u-rafa',
+    username: 'rafaelednu',
+    displayName: 'Rafaelednu',
+    avatarUrl: null,
+    muted: false,
+    deafened: false,
+    status: 'active',
+  },
+};
+
+function cloneMockDiscordState(): DiscordState {
+  const jitter = Math.round(20 + Math.random() * 9);
+  return {
+    ...mockDiscordState,
+    latencyMs: mockDiscordState.connected ? jitter : null,
+    guilds: mockDiscordState.guilds.map((g) => ({ ...g })),
+    channels: mockDiscordState.channels.map((c) => ({ ...c })),
+    participants: mockDiscordState.participants.map((p) => ({ ...p })),
+    selfUser: mockDiscordState.selfUser ? { ...mockDiscordState.selfUser } : null,
+  };
+}
 
 function generateMockMetrics(): SystemMetrics {
   const t = Date.now() / 1000;
@@ -396,6 +509,174 @@ export const platform = {
         };
       }
       return platform.audio.getState();
+    },
+  },
+
+  discord: {
+    async connect(clientId: string, accessToken?: string): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_connect', {
+          clientId,
+          accessToken: accessToken || null,
+        });
+      }
+      mockDiscordState = {
+        ...mockDiscordState,
+        connected: true,
+        error: null,
+      };
+      return cloneMockDiscordState();
+    },
+    async getState(guildId?: string | null): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_get_state', {
+          guildId: guildId ?? null,
+        });
+      }
+      if (guildId && MOCK_DISCORD_CHANNELS_BY_GUILD[guildId]) {
+        mockDiscordState = {
+          ...mockDiscordState,
+          selectedGuildId: guildId,
+          channels: MOCK_DISCORD_CHANNELS_BY_GUILD[guildId],
+        };
+      }
+      return cloneMockDiscordState();
+    },
+    async selectGuild(guildId: string): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_select_guild', { guildId });
+      }
+      mockDiscordState = {
+        ...mockDiscordState,
+        selectedGuildId: guildId,
+        channels: MOCK_DISCORD_CHANNELS_BY_GUILD[guildId] ?? [],
+      };
+      return cloneMockDiscordState();
+    },
+    async setMute(muted: boolean): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_set_mute', { muted });
+      }
+      if (mockDiscordState.selfUser) {
+        const deafened = mockDiscordState.selfUser.deafened;
+        mockDiscordState = {
+          ...mockDiscordState,
+          selfUser: {
+            ...mockDiscordState.selfUser,
+            muted,
+            status: deafened ? 'deafened' : muted ? 'muted' : 'active',
+          },
+          participants: mockDiscordState.participants.map((p) =>
+            p.userId === mockDiscordState.selfUser?.userId
+              ? { ...p, muted, speaking: muted ? false : p.speaking }
+              : p
+          ),
+        };
+      }
+      return cloneMockDiscordState();
+    },
+    async setDeafen(deafened: boolean): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_set_deafen', { deafened });
+      }
+      if (mockDiscordState.selfUser) {
+        const muted = deafened ? true : mockDiscordState.selfUser.muted;
+        mockDiscordState = {
+          ...mockDiscordState,
+          selfUser: {
+            ...mockDiscordState.selfUser,
+            deafened,
+            muted,
+            status: deafened ? 'deafened' : muted ? 'muted' : 'active',
+          },
+          participants: mockDiscordState.participants.map((p) =>
+            p.userId === mockDiscordState.selfUser?.userId
+              ? { ...p, deafened, muted, speaking: deafened || muted ? false : p.speaking }
+              : p
+          ),
+        };
+      }
+      return cloneMockDiscordState();
+    },
+    async selectVoiceChannel(channelId: string | null): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_select_voice_channel', { channelId });
+      }
+      if (!channelId) {
+        mockDiscordState = {
+          ...mockDiscordState,
+          activeVoiceChannelId: null,
+          activeVoiceChannelName: null,
+          participants: [],
+        };
+        return cloneMockDiscordState();
+      }
+      const allChannels = Object.values(MOCK_DISCORD_CHANNELS_BY_GUILD).flat();
+      const target = allChannels.find((c) => c.id === channelId && c.kind === 'voice');
+      mockDiscordState = {
+        ...mockDiscordState,
+        activeVoiceChannelId: target?.id ?? channelId,
+        activeVoiceChannelName: target?.name ?? 'Sala de voz',
+        participants: mockDiscordParticipants.map((p) => ({ ...p })),
+      };
+      return cloneMockDiscordState();
+    },
+    async setUserVolume(userId: string, volume: number): Promise<DiscordState> {
+      const clamped = Math.max(0, Math.min(200, Math.round(volume)));
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_set_user_volume', { userId, volume: clamped });
+      }
+      mockDiscordParticipants = mockDiscordParticipants.map((p) =>
+        p.userId === userId ? { ...p, volume: clamped } : p
+      );
+      mockDiscordState = {
+        ...mockDiscordState,
+        participants: mockDiscordState.participants.map((p) =>
+          p.userId === userId ? { ...p, volume: clamped } : p
+        ),
+      };
+      return cloneMockDiscordState();
+    },
+    async setUserMute(userId: string, muted: boolean): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_set_user_mute', { userId, muted });
+      }
+      mockDiscordParticipants = mockDiscordParticipants.map((p) =>
+        p.userId === userId ? { ...p, muted, speaking: muted ? false : p.speaking } : p
+      );
+      mockDiscordState = {
+        ...mockDiscordState,
+        participants: mockDiscordState.participants.map((p) =>
+          p.userId === userId ? { ...p, muted, speaking: muted ? false : p.speaking } : p
+        ),
+      };
+      return cloneMockDiscordState();
+    },
+    async disconnect(): Promise<DiscordState> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordState>('discord_disconnect_ipc');
+      }
+      mockDiscordState = {
+        ...mockDiscordState,
+        connected: false,
+        latencyMs: null,
+        activeVoiceChannelId: null,
+        activeVoiceChannelName: null,
+        participants: [],
+        selfUser: mockDiscordState.selfUser
+          ? { ...mockDiscordState.selfUser, status: 'disconnected' }
+          : null,
+      };
+      return cloneMockDiscordState();
     },
   },
 

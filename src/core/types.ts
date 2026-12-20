@@ -230,3 +230,53 @@ export interface MissingSecretsEntry {
   widgetName: string;
   fields: SettingsField[];
 }
+
+export interface DiscordGuild {
+  id: string;
+  name: string;
+  iconUrl?: string | null;
+  initials: string;
+}
+
+export interface DiscordChannel {
+  id: string;
+  guildId: string;
+  name: string;
+  kind: 'text' | 'voice';
+  userCount?: number;
+}
+
+export interface DiscordVoiceParticipant {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  volume: number;
+  muted: boolean;
+  deafened: boolean;
+  speaking: boolean;
+}
+
+export interface DiscordSelfUser {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  muted: boolean;
+  deafened: boolean;
+  status: 'active' | 'muted' | 'deafened' | 'disconnected';
+}
+
+export interface DiscordState {
+  connected: boolean;
+  connecting: boolean;
+  latencyMs: number | null;
+  error?: string | null;
+  guilds: DiscordGuild[];
+  selectedGuildId: string | null;
+  channels: DiscordChannel[];
+  activeVoiceChannelId: string | null;
+  activeVoiceChannelName: string | null;
+  participants: DiscordVoiceParticipant[];
+  selfUser: DiscordSelfUser | null;
+}

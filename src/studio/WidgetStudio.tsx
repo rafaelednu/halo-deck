@@ -789,10 +789,16 @@ export function WidgetStudio() {
               selectedWidget ? (
                 <div
                   style={{
-                    width: `${Math.min(540, Math.max(300, selectedWidget.layout.w * 46))}px`,
-                    height: `${Math.min(420, Math.max(220, selectedWidget.layout.h * 56))}px`,
+                    width: `${Math.min(
+                      stageSize.width,
+                      Math.min(640, Math.max(300, selectedWidget.layout.w * 48))
+                    )}px`,
+                    height: `${Math.min(
+                      stageSize.height,
+                      Math.min(440, Math.max(220, selectedWidget.layout.h * 58))
+                    )}px`,
                   }}
-                  className="transition-all duration-200"
+                  className="max-h-full max-w-full transition-all duration-200"
                 >
                   <WidgetCard
                     instance={selectedWidget}

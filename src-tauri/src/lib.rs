@@ -1,5 +1,6 @@
 mod audio;
 mod desktop_pin;
+mod discord;
 mod media;
 mod metrics;
 
@@ -447,6 +448,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .manage(metrics::MetricsState::new())
+        .manage(discord::DiscordManager::new())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -467,6 +469,15 @@ pub fn run() {
             audio::audio_step_volume,
             audio::audio_toggle_mute,
             audio::audio_set_default_device,
+            discord::discord_connect,
+            discord::discord_get_state,
+            discord::discord_select_guild,
+            discord::discord_set_mute,
+            discord::discord_set_deafen,
+            discord::discord_select_voice_channel,
+            discord::discord_set_user_volume,
+            discord::discord_set_user_mute,
+            discord::discord_disconnect_ipc,
             list_monitors,
             move_dashboard_to_monitor,
             open_studio_window,
