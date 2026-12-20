@@ -5,11 +5,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Added
+- **Widget Studio:** copiar y pegar características de estilo (colores, opacidad, blur, bordes, tipografía, escala, padding, visibilidad y CSS propio) entre widgets, al Tema Global o a todos los widgets con un clic, incluyendo botón rápido de pegado en la lista lateral.
 - `AGENTS.md`: workflow obligatorio para cambios, validaciones CI, higiene de secretos y releases (compatible con cualquier IA).
 - `CHANGELOG.md`: historial estructurado basado en los tags reales del repositorio.
 - `scripts/release.ps1`: automatización de versionado sincronizado (`package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`), checks de CI, commit, tag anotado `vX.Y.Z` y push para disparar GitHub Actions.
 - Reglas adicionales en `.gitignore` (`secrets.json`, `state.json`, `*.halolayout`, `desktop_*.png`).
+
+### Fixed
+- **Multimedia & Audio (SMTC):** resolución del nombre amigable de la app desde Windows Shell (`shell:AppsFolder`) para AUMIDs con GUID (Edge/YouTube/PWAs), filtrado de GUIDs crudos y límite de ancho en la píldora de app para no recortar el título.
 
 ## [0.2.2] - 2026-12-18
 
