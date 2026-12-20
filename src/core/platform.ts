@@ -5,6 +5,7 @@ import type {
   DiscordGuild,
   DiscordState,
   DiscordVoiceParticipant,
+  LolLiveGameData,
   MediaSession,
   MonitorInfo,
   SystemMetrics,
@@ -202,6 +203,335 @@ function cloneMockDiscordState(): DiscordState {
     channels: mockDiscordState.channels.map((c) => ({ ...c })),
     participants: mockDiscordState.participants.map((p) => ({ ...p })),
     selfUser: mockDiscordState.selfUser ? { ...mockDiscordState.selfUser } : null,
+  };
+}
+
+export type LolMockScenario = 'healing' | 'armor' | 'assassin' | 'ap_cc' | 'balanced';
+
+let mockLolBaseTime = 21 * 60 + 44;
+
+function buildMockLolGameData(scenario: LolMockScenario = 'healing'): LolLiveGameData {
+  mockLolBaseTime += 1;
+
+  const selfItems = [
+    { itemID: 1055, displayName: 'Espada de Doran', count: 1, price: 450, slot: 0 },
+    { itemID: 3004, displayName: 'Manamune', count: 1, price: 2900, slot: 1 },
+    { itemID: 3158, displayName: 'Botas Jonias', count: 1, price: 900, slot: 2 },
+  ];
+
+  const baseEnemies = {
+    healing: [
+      {
+        championName: 'Jinx',
+        summonerName: 'EnemyADC',
+        team: 'CHAOS',
+        position: 'BOTTOM',
+        level: 12,
+        isDead: false,
+        scores: { kills: 3, deaths: 4, assists: 5, creepScore: 154, wardScore: 12 },
+        items: [
+          { itemID: 6672, displayName: 'Verdugo de Krakens', count: 1, price: 3100, slot: 0 },
+          { itemID: 3072, displayName: 'Sanguinaria', count: 1, price: 3400, slot: 1 },
+        ],
+      },
+      {
+        championName: 'Soraka',
+        summonerName: 'EnemySup',
+        team: 'CHAOS',
+        position: 'UTILITY',
+        level: 11,
+        isDead: false,
+        scores: { kills: 1, deaths: 3, assists: 11, creepScore: 22, wardScore: 34 },
+        items: [
+          { itemID: 6617, displayName: 'Renovador de Piedra Lunar', count: 1, price: 2200, slot: 0 },
+        ],
+      },
+      {
+        championName: 'Thresh',
+        summonerName: 'EnemyTank',
+        team: 'CHAOS',
+        position: 'TOP',
+        level: 13,
+        isDead: false,
+        scores: { kills: 2, deaths: 3, assists: 7, creepScore: 148, wardScore: 19 },
+        items: [
+          { itemID: 3068, displayName: 'Égida de Fuego Solar', count: 1, price: 2700, slot: 0 },
+        ],
+      },
+      {
+        championName: 'Amumu',
+        summonerName: 'EnemyJg',
+        team: 'CHAOS',
+        position: 'JUNGLE',
+        level: 12,
+        isDead: false,
+        scores: { kills: 2, deaths: 4, assists: 8, creepScore: 128, wardScore: 20 },
+        items: [
+          { itemID: 3075, displayName: 'Cota de Espinas', count: 1, price: 2700, slot: 0 },
+        ],
+      },
+      {
+        championName: 'Orianna',
+        summonerName: 'EnemyMid',
+        team: 'CHAOS',
+        position: 'MIDDLE',
+        level: 13,
+        isDead: false,
+        scores: { kills: 3, deaths: 3, assists: 4, creepScore: 170, wardScore: 15 },
+        items: [
+          { itemID: 6655, displayName: 'Compañero de Luden', count: 1, price: 2850, slot: 0 },
+        ],
+      },
+    ],
+    armor: [
+      {
+        championName: 'Malphite',
+        summonerName: 'RockSolid',
+        team: 'CHAOS',
+        position: 'TOP',
+        level: 14,
+        isDead: false,
+        scores: { kills: 4, deaths: 2, assists: 6, creepScore: 162, wardScore: 16 },
+        items: [
+          { itemID: 3068, displayName: 'Égida de Fuego Solar', count: 1, price: 2700, slot: 0 },
+          { itemID: 3075, displayName: 'Cota de Espinas', count: 1, price: 2700, slot: 1 },
+          { itemID: 3047, displayName: 'Botas Blindadas', count: 1, price: 1200, slot: 2 },
+        ],
+      },
+      {
+        championName: 'Rammus',
+        summonerName: 'OkJg',
+        team: 'CHAOS',
+        position: 'JUNGLE',
+        level: 13,
+        isDead: false,
+        scores: { kills: 3, deaths: 2, assists: 9, creepScore: 130, wardScore: 21 },
+        items: [
+          { itemID: 3075, displayName: 'Cota de Espinas', count: 1, price: 2700, slot: 0 },
+          { itemID: 3143, displayName: 'Presagio de Randuin', count: 1, price: 2700, slot: 1 },
+        ],
+      },
+      {
+        championName: 'Jinx',
+        summonerName: 'EnemyADC',
+        team: 'CHAOS',
+        position: 'BOTTOM',
+        level: 12,
+        isDead: false,
+        scores: { kills: 2, deaths: 4, assists: 3, creepScore: 150, wardScore: 10 },
+        items: [{ itemID: 6672, displayName: 'Verdugo de Krakens', count: 1, price: 3100, slot: 0 }],
+      },
+      {
+        championName: 'Leona',
+        summonerName: 'EnemySup',
+        team: 'CHAOS',
+        position: 'UTILITY',
+        level: 11,
+        isDead: false,
+        scores: { kills: 0, deaths: 4, assists: 10, creepScore: 28, wardScore: 30 },
+        items: [{ itemID: 3190, displayName: 'Medallón Solari', count: 1, price: 2200, slot: 0 }],
+      },
+      {
+        championName: 'Viktor',
+        summonerName: 'EnemyMid',
+        team: 'CHAOS',
+        position: 'MIDDLE',
+        level: 13,
+        isDead: false,
+        scores: { kills: 3, deaths: 3, assists: 4, creepScore: 175, wardScore: 14 },
+        items: [{ itemID: 3157, displayName: 'Reloj de Zhonya', count: 1, price: 3250, slot: 0 }],
+      },
+    ],
+    assassin: [
+      {
+        championName: 'Zed',
+        summonerName: 'ShadowMid',
+        team: 'CHAOS',
+        position: 'MIDDLE',
+        level: 15,
+        isDead: false,
+        scores: { kills: 9, deaths: 1, assists: 4, creepScore: 184, wardScore: 17 },
+        items: [
+          { itemID: 3142, displayName: 'Filo Fantasmal de Youmuu', count: 1, price: 2800, slot: 0 },
+        ],
+      },
+      {
+        championName: 'Khazix',
+        summonerName: 'BugJg',
+        team: 'CHAOS',
+        position: 'JUNGLE',
+        level: 14,
+        isDead: false,
+        scores: { kills: 6, deaths: 2, assists: 5, creepScore: 148, wardScore: 18 },
+        items: [],
+      },
+      {
+        championName: 'Jinx',
+        summonerName: 'EnemyADC',
+        team: 'CHAOS',
+        position: 'BOTTOM',
+        level: 12,
+        isDead: false,
+        scores: { kills: 2, deaths: 4, assists: 5, creepScore: 145, wardScore: 11 },
+        items: [],
+      },
+      {
+        championName: 'Thresh',
+        summonerName: 'EnemySup',
+        team: 'CHAOS',
+        position: 'UTILITY',
+        level: 11,
+        isDead: false,
+        scores: { kills: 1, deaths: 3, assists: 9, creepScore: 24, wardScore: 31 },
+        items: [],
+      },
+      {
+        championName: 'Garen',
+        summonerName: 'EnemyTop',
+        team: 'CHAOS',
+        position: 'TOP',
+        level: 13,
+        isDead: false,
+        scores: { kills: 2, deaths: 3, assists: 2, creepScore: 165, wardScore: 12 },
+        items: [],
+      },
+    ],
+    ap_cc: [
+      {
+        championName: 'Syndra',
+        summonerName: 'OrbQueen',
+        team: 'CHAOS',
+        position: 'MIDDLE',
+        level: 14,
+        isDead: false,
+        scores: { kills: 8, deaths: 1, assists: 6, creepScore: 188, wardScore: 19 },
+        items: [{ itemID: 6655, displayName: 'Compañero de Luden', count: 1, price: 2850, slot: 0 }],
+      },
+      {
+        championName: 'Amumu',
+        summonerName: 'SadMummy',
+        team: 'CHAOS',
+        position: 'JUNGLE',
+        level: 13,
+        isDead: false,
+        scores: { kills: 3, deaths: 2, assists: 10, creepScore: 132, wardScore: 22 },
+        items: [],
+      },
+      {
+        championName: 'Morgana',
+        summonerName: 'BindSup',
+        team: 'CHAOS',
+        position: 'UTILITY',
+        level: 12,
+        isDead: false,
+        scores: { kills: 1, deaths: 2, assists: 11, creepScore: 26, wardScore: 36 },
+        items: [],
+      },
+      {
+        championName: 'Brand',
+        summonerName: 'BurnBot',
+        team: 'CHAOS',
+        position: 'BOTTOM',
+        level: 12,
+        isDead: false,
+        scores: { kills: 4, deaths: 3, assists: 7, creepScore: 144, wardScore: 14 },
+        items: [],
+      },
+      {
+        championName: 'Gwen',
+        summonerName: 'SnipTop',
+        team: 'CHAOS',
+        position: 'TOP',
+        level: 13,
+        isDead: false,
+        scores: { kills: 3, deaths: 3, assists: 3, creepScore: 168, wardScore: 13 },
+        items: [],
+      },
+    ],
+    balanced: [
+      {
+        championName: 'Jinx',
+        summonerName: 'EnemyADC',
+        team: 'CHAOS',
+        position: 'BOTTOM',
+        level: 12,
+        isDead: false,
+        scores: { kills: 3, deaths: 4, assists: 4, creepScore: 152, wardScore: 12 },
+        items: [{ itemID: 6672, displayName: 'Verdugo de Krakens', count: 1, price: 3100, slot: 0 }],
+      },
+      {
+        championName: 'Thresh',
+        summonerName: 'EnemySup',
+        team: 'CHAOS',
+        position: 'UTILITY',
+        level: 11,
+        isDead: false,
+        scores: { kills: 1, deaths: 4, assists: 7, creepScore: 25, wardScore: 29 },
+        items: [],
+      },
+      {
+        championName: 'LeeSin',
+        summonerName: 'EnemyJg',
+        team: 'CHAOS',
+        position: 'JUNGLE',
+        level: 12,
+        isDead: false,
+        scores: { kills: 3, deaths: 3, assists: 5, creepScore: 138, wardScore: 18 },
+        items: [],
+      },
+      {
+        championName: 'Ahri',
+        summonerName: 'EnemyMid',
+        team: 'CHAOS',
+        position: 'MIDDLE',
+        level: 13,
+        isDead: false,
+        scores: { kills: 3, deaths: 3, assists: 4, creepScore: 172, wardScore: 15 },
+        items: [],
+      },
+      {
+        championName: 'Darius',
+        summonerName: 'EnemyTop',
+        team: 'CHAOS',
+        position: 'TOP',
+        level: 13,
+        isDead: false,
+        scores: { kills: 2, deaths: 3, assists: 2, creepScore: 164, wardScore: 11 },
+        items: [],
+      },
+    ],
+  }[scenario];
+
+  return {
+    activePlayer: {
+      summonerName: 'Rafaelednu',
+      level: 13,
+      currentGold: 2840,
+    },
+    allPlayers: [
+      {
+        championName: 'Ezreal',
+        summonerName: 'Rafaelednu',
+        team: 'ORDER',
+        position: 'BOTTOM',
+        level: 13,
+        isDead: false,
+        scores: { kills: 5, deaths: 1, assists: 8, creepScore: 168, wardScore: 18 },
+        items: selfItems,
+      },
+      ...baseEnemies,
+    ],
+    events: {
+      Events: [
+        { EventID: 1, EventName: 'GameStart', EventTime: 0 },
+        { EventID: 2, EventName: 'DragonKill', EventTime: 1080, DragonType: 'Chemtech' },
+      ],
+    },
+    gameData: {
+      gameMode: 'CLASSIC',
+      gameTime: mockLolBaseTime,
+      mapName: 'Map11',
+    },
   };
 }
 
@@ -677,6 +1007,22 @@ export const platform = {
           : null,
       };
       return cloneMockDiscordState();
+    },
+  },
+
+  lol: {
+    async getLiveGameData(
+      endpoint = 'https://127.0.0.1:2999/liveclientdata/allgamedata',
+      mockScenario: LolMockScenario = 'healing'
+    ): Promise<LolLiveGameData> {
+      if (isTauri) {
+        const res = await platform.httpFetch(endpoint, { method: 'GET' });
+        if (!res.ok) {
+          throw new Error(`Live Client API HTTP ${res.status}`);
+        }
+        return (await res.json()) as LolLiveGameData;
+      }
+      return buildMockLolGameData(mockScenario);
     },
   },
 

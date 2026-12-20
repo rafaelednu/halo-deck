@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "ddragonVersion": "14.24.1",
+  "thresholds": {
+    "armorEnemyCount": 2,
+    "apEnemyCount": 3,
+    "ccEnemyCount": 2,
+    "fedKills": 4,
+    "fedKillLead": 2
+  },
+  "champions": {
+    "healing": [
+      "Soraka",
+      "Aatrox",
+      "Sylas",
+      "Warwick",
+      "DrMundo",
+      "Vladimir",
+      "Yuumi",
+      "Sona",
+      "Briar",
+      "Swain",
+      "Fiora",
+      "Milio",
+      "Nami",
+      "Kayn",
+      "Zac"
+    ],
+    "armorTanks": [
+      "Malphite",
+      "Rammus",
+      "Ornn",
+      "Sion",
+      "KSante",
+      "Leona",
+      "Braum",
+      "Taric",
+      "Alistar",
+      "Poppy",
+      "Shen",
+      "Sejuani",
+      "TahmKench"
+    ],
+    "apThreats": [
+      "Syndra",
+      "Ahri",
+      "Lux",
+      "Viktor",
+      "Orianna",
+      "Katarina",
+      "Akali",
+      "LeBlanc",
+      "Fizz",
+      "Brand",
+      "Zyra",
+      "Evelynn",
+      "Veigar",
+      "Cassiopeia",
+      "Hwei",
+      "Aurora",
+      "Diana",
+      "Ekko",
+      "Lissandra",
+      "Malzahar",
+      "Sylas",
+      "Vladimir",
+      "Swain",
+      "Xerath"
+    ],
+    "highCc": [
+      "Thresh",
+      "Leona",
+      "Nautilus",
+      "Morgana",
+      "Amumu",
+      "Lissandra",
+      "Malzahar",
+      "Sejuani",
+      "Ashe",
+      "Lux",
+      "Maokai",
+      "Rell",
+      "Skarner",
+      "Veigar",
+      "Warwick",
+      "Alistar",
+      "Braum",
+      "Rakan",
+      "Vi",
+      "Annie"
+    ],
+    "assassins": [
+      "Zed",
+      "Talon",
+      "Katarina",
+      "Akali",
+      "Fizz",
+      "Evelynn",
+      "Khazix",
+      "Rengar",
+      "Qiyana",
+      "Kayn",
+      "LeBlanc",
+      "Pyke",
+      "Nocturne",
+      "Ekko",
+      "Naafiri",
+      "Shaco",
+      "Yone"
+    ]
+  },
+  "triggerItems": {
+    "healing": [3072, 3153, 3074, 6673, 3065, 3504, 6617, 3107, 6692],
+    "armor": [3047, 3075, 3068, 3110, 3143, 3742, 3026, 3157, 6665, 3050, 3190, 2502]
+  },
+  "recommendations": {
+    "antiHeal": {
+      "AD": { "id": 3033, "name": "Recordatorio Letal", "price": 3200 },
+      "AP": { "id": 3165, "name": "Morellonomicón", "price": 2950 },
+      "TANK": { "id": 3075, "name": "Cota de Espinas", "price": 2700 }
+    },
+    "armorPen": {
+      "AD": { "id": 3036, "name": "Recuerdos de Lord Dominik", "price": 3000 },
+      "AP": { "id": 3135, "name": "Bastón del Vacío", "price": 3000 },
+      "TANK": { "id": 8020, "name": "Máscara Abisal", "price": 2500 }
+    },
+    "antiAp": {
+      "AD": { "id": 3156, "name": "Fauces de Malmortius", "price": 3100 },
+      "AP": { "id": 3102, "name": "Velo del Hada", "price": 3100 },
+      "TANK": { "id": 2504, "name": "Rukern Kaénico", "price": 2900 }
+    },
+    "antiCc": {
+      "AD": { "id": 3139, "name": "Cimitarra Mercurial", "price": 3300 },
+      "AP": { "id": 3102, "name": "Velo del Hada", "price": 3100 },
+      "TANK": { "id": 3111, "name": "Botas de Mercurio", "price": 1200 }
+    },
+    "antiAssassin": {
+      "AD": { "id": 3026, "name": "Ángel Guardián", "price": 3200 },
+      "AP": { "id": 3157, "name": "Reloj de Zhonya", "price": 3250 },
+      "TANK": { "id": 3143, "name": "Presagio de Randuin", "price": 2700 }
+    },
+    "mercuryBoots": { "id": 3111, "name": "Botas de Mercurio", "price": 1200 },
+    "platedSteelcaps": { "id": 3047, "name": "Botas Blindadas", "price": 1200 }
+  }
+}

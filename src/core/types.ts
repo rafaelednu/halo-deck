@@ -280,3 +280,56 @@ export interface DiscordState {
   participants: DiscordVoiceParticipant[];
   selfUser: DiscordSelfUser | null;
 }
+
+export interface LolPlayerItem {
+  itemID: number;
+  displayName: string;
+  count: number;
+  price: number;
+  slot: number;
+}
+
+export interface LolPlayerScores {
+  kills: number;
+  deaths: number;
+  assists: number;
+  creepScore: number;
+  wardScore: number;
+}
+
+export interface LolPlayer {
+  championName: string;
+  summonerName: string;
+  team: string;
+  position: string;
+  level: number;
+  isDead: boolean;
+  scores: LolPlayerScores;
+  items: LolPlayerItem[];
+}
+
+export interface LolActivePlayer {
+  summonerName: string;
+  level: number;
+  currentGold: number;
+}
+
+export interface LolGameEvent {
+  EventID: number;
+  EventName: string;
+  EventTime: number;
+  DragonType?: string;
+}
+
+export interface LolLiveGameData {
+  activePlayer: LolActivePlayer;
+  allPlayers: LolPlayer[];
+  events?: {
+    Events?: LolGameEvent[];
+  };
+  gameData: {
+    gameMode: string;
+    gameTime: number;
+    mapName: string;
+  };
+}
