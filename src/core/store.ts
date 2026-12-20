@@ -250,6 +250,8 @@ export interface HaloStoreState {
   updateWidgetSettings: (instanceId: string, patch: Record<string, unknown>) => void;
   updateWidgetStyleOverride: (instanceId: string, override?: WidgetStyleOverride) => void;
   updateWidgetCustomCss: (instanceId: string, customCss: string) => void;
+  applyWidgetStyle: (instanceId: string, styleOverride?: WidgetStyleOverride, customCss?: string) => void;
+  applyStyleToAllWidgets: (styleOverride: WidgetStyleOverride, customCss?: string) => void;
 
   popOutWidget: (instanceId: string) => Promise<void>;
   dockWidget: (instanceId: string) => Promise<void>;
@@ -653,6 +655,41 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
       widgets: state.widgets.map((w) =>
         w.instanceId === instanceId ? { ...w, customCss } : w
       ),
+    }));
+    schedulePersist(get);
+  },
+
+  applyWidgetStyle(instanceId, styleOverride, customCss) {
+    const clonedOverride = styleOverride
+      ? {
+          ...styleOverride,
+          visibility: styleOverride.visibility ? { ...styleOverride.visibility } : undefined,
+        }
+      : undefined;
+    set((state) => ({
+      widgets: state.widgets.map((w) =>
+        w.instanceId === instanceId
+          ? {
+              ...w,
+              styleOverride: clonedOverride,
+              customCss: customCss !== undefined ? customCss : w.customCss,
+            }
+          : w
+      ),
+    }));
+    schedulePersist(get);
+  },
+
+  applyStyleToAllWidgets(styleOverride, customCss) {
+    set((state) => ({
+      widgets: state.widgets.map((w) => ({
+        ...w,
+        styleOverride: {
+          ...styleOverride,
+          visibility: styleOverride.visibility ? { ...styleOverride.visibility } : undefined,
+        },
+        customCss: customCss !== undefined ? customCss : w.customCss,
+      })),
     }));
     schedulePersist(get);
   },

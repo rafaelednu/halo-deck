@@ -29,16 +29,60 @@ impl MediaSession {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::MediaSession;
-    use std::sync::Mutex;
+    use std::collections::HashMap;
+    use std::ffi::c_void;
+    use std::sync::{LazyLock, Mutex};
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSessionManager,
         GlobalSystemMediaTransportControlsSessionMediaProperties,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus,
     };
     use windows::Storage::Streams::{DataReader, IInputStream};
-    use windows::core::Interface;
+    use windows::Win32::System::Com::{
+        COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree,
+    };
+    use windows::Win32::UI::Shell::{
+        IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
+    };
+    use windows::core::{HSTRING, Interface};
 
     static THUMB_CACHE: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+    static APP_NAME_CACHE: LazyLock<Mutex<HashMap<String, Option<String>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    fn resolve_aumid_display_name(aumid: &str) -> Option<String> {
+        let trimmed = aumid.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if let Ok(cache) = APP_NAME_CACHE.lock() {
+            if let Some(cached) = cache.get(trimmed) {
+                return cached.clone();
+            }
+        }
+
+        let resolved = unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let parsing_name = HSTRING::from(format!("shell:AppsFolder\\{trimmed}"));
+            let item: Result<IShellItem, _> = SHCreateItemFromParsingName(&parsing_name, None);
+            item.ok().and_then(|shell_item| {
+                let pwstr = shell_item.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?;
+                let display = pwstr.to_string().ok();
+                CoTaskMemFree(Some(pwstr.0 as *const c_void));
+                display
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+        };
+
+        if let Ok(mut cache) = APP_NAME_CACHE.lock() {
+            if cache.len() > 64 {
+                cache.clear();
+            }
+            cache.insert(trimmed.to_string(), resolved.clone());
+        }
+        resolved
+    }
 
     fn encode_base64(input: &[u8]) -> String {
         const TABLE: &[u8; 64] =
@@ -118,10 +162,11 @@ mod win_impl {
             return MediaSession::empty();
         };
 
-        let app_name = session
+        let raw_aumid = session
             .SourceAppUserModelId()
             .map(|s| s.to_string_lossy())
             .unwrap_or_default();
+        let app_name = resolve_aumid_display_name(&raw_aumid).unwrap_or(raw_aumid);
 
         let is_playing = session
             .GetPlaybackInfo()

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpCircle,
+  ClipboardPaste,
   Code2,
   Copy,
   Download,
@@ -12,6 +13,7 @@ import {
   Layers,
   Lock,
   Monitor,
+  Paintbrush,
   Palette,
   PinOff,
   Plus,
@@ -25,6 +27,7 @@ import {
   Trash2,
   Unlock,
   Upload,
+  X,
 } from 'lucide-react';
 import { WidgetCard } from '../app/WidgetCard.tsx';
 import { SecretPromptModal } from '../app/SecretPromptModal.tsx';
@@ -41,6 +44,7 @@ import type {
   UpdateInfo,
   WidgetCategory,
   WidgetLayerSetting,
+  WidgetStyleOverride,
   WidgetVisibilityOptions,
   WindowLayer,
 } from '../core/types.ts';
@@ -49,6 +53,13 @@ import { exportLayout, importLayout, installWidgetPack } from '../sdk/index.ts';
 type PreviewMode = 'widget' | '2560x720' | '1920x1080';
 type InspectorTab = 'design' | 'settings' | 'css';
 type ThemeEditScope = 'global' | 'widget';
+
+interface CopiedWidgetStyle {
+  sourceId: string;
+  sourceName: string;
+  styleOverride: WidgetStyleOverride;
+  customCss: string;
+}
 
 const CATEGORY_LABELS: Record<WidgetCategory, string> = {
   sistema: 'Sistema',
@@ -77,6 +88,8 @@ export function WidgetStudio() {
   const updateWidgetSettings = useHaloStore((s) => s.updateWidgetSettings);
   const updateWidgetStyleOverride = useHaloStore((s) => s.updateWidgetStyleOverride);
   const updateWidgetCustomCss = useHaloStore((s) => s.updateWidgetCustomCss);
+  const applyWidgetStyle = useHaloStore((s) => s.applyWidgetStyle);
+  const applyStyleToAllWidgets = useHaloStore((s) => s.applyStyleToAllWidgets);
   const popOutWidget = useHaloStore((s) => s.popOutWidget);
   const dockWidget = useHaloStore((s) => s.dockWidget);
   const updateDesktopBounds = useHaloStore((s) => s.updateDesktopBounds);
@@ -110,6 +123,7 @@ export function WidgetStudio() {
   const [newPresetName, setNewPresetName] = useState('');
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [copiedStyle, setCopiedStyle] = useState<CopiedWidgetStyle | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
@@ -226,6 +240,48 @@ export function WidgetStudio() {
         },
       });
     }
+  };
+
+  const handleCopyStyle = (targetWidget = selectedWidget) => {
+    if (!targetWidget) return;
+    const def = getWidgetDefinition(targetWidget.widgetId);
+    const resolved = resolveWidgetTheme(profile.globalTheme, targetWidget.styleOverride);
+    const sourceName = targetWidget.title || def?.name || targetWidget.widgetId;
+    setCopiedStyle({
+      sourceId: targetWidget.instanceId,
+      sourceName,
+      styleOverride: {
+        ...resolved,
+        visibility: { ...resolved.visibility },
+      },
+      customCss: targetWidget.customCss ?? '',
+    });
+    notify(`Estilo copiado de "${sourceName}".`);
+  };
+
+  const handlePasteStyle = (targetWidget = selectedWidget) => {
+    if (!copiedStyle) return;
+    if (themeScope === 'global' && targetWidget === selectedWidget) {
+      setGlobalTheme({
+        ...copiedStyle.styleOverride,
+        visibility: copiedStyle.styleOverride.visibility
+          ? { ...copiedStyle.styleOverride.visibility }
+          : undefined,
+      });
+      notify(`Estilo de "${copiedStyle.sourceName}" aplicado al Tema Global.`);
+      return;
+    }
+    if (!targetWidget) return;
+    const def = getWidgetDefinition(targetWidget.widgetId);
+    const targetName = targetWidget.title || def?.name || targetWidget.widgetId;
+    applyWidgetStyle(targetWidget.instanceId, copiedStyle.styleOverride, copiedStyle.customCss);
+    notify(`Estilo pegado en "${targetName}".`);
+  };
+
+  const handleApplyCopiedStyleToAll = () => {
+    if (!copiedStyle) return;
+    applyStyleToAllWidgets(copiedStyle.styleOverride, copiedStyle.customCss);
+    notify(`Estilo de "${copiedStyle.sourceName}" aplicado a todos los widgets.`);
   };
 
   const handleInstallPack = async () => {
@@ -582,6 +638,25 @@ export function WidgetStudio() {
                       </div>
 
                       <div className="flex items-center gap-0.5">
+                        {copiedStyle && copiedStyle.sourceId !== w.instanceId ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              applyWidgetStyle(
+                                w.instanceId,
+                                copiedStyle.styleOverride,
+                                copiedStyle.customCss
+                              );
+                              notify(
+                                `Estilo de "${copiedStyle.sourceName}" pegado en "${w.title || def?.name || w.widgetId}".`
+                              );
+                            }}
+                            className="rounded p-1 text-cyan-300 hover:bg-cyan-500/20 hover:text-cyan-200"
+                            title={`Pegar estilo de "${copiedStyle.sourceName}"`}
+                          >
+                            <ClipboardPaste className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => void setWidgetLocked(w.instanceId, !w.locked)}
@@ -865,6 +940,69 @@ export function WidgetStudio() {
                       <RotateCcw className="h-3 w-3" />
                       <span>Restaurar al tema global</span>
                     </button>
+                  ) : null}
+
+                  {/* Copy / Paste Style Controls */}
+                  {selectedWidget ? (
+                    <div className="space-y-1.5 border-t border-white/10 pt-2">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyStyle(selectedWidget)}
+                          className="flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-sky-400/40 hover:bg-sky-500/15 hover:text-sky-200"
+                          title="Copiar colores, opacidad, blur, bordes, tipografía, visibilidad y CSS propio de este widget"
+                        >
+                          <Paintbrush className="h-3 w-3 text-sky-400" />
+                          <span>Copiar estilo</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!copiedStyle}
+                          onClick={() => handlePasteStyle(selectedWidget)}
+                          className={`flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                            copiedStyle
+                              ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                              : 'border-white/10 bg-white/5 text-slate-400'
+                          }`}
+                          title={
+                            copiedStyle
+                              ? themeScope === 'global'
+                                ? `Pegar estilo de "${copiedStyle.sourceName}" en el Tema Global`
+                                : `Pegar estilo de "${copiedStyle.sourceName}" en este widget`
+                              : 'Primero copia el estilo de un widget'
+                          }
+                        >
+                          <ClipboardPaste className="h-3 w-3" />
+                          <span>Pegar estilo</span>
+                        </button>
+                      </div>
+
+                      {copiedStyle ? (
+                        <div className="flex items-center justify-between gap-1.5 rounded-lg border border-cyan-400/25 bg-cyan-500/[0.08] px-2 py-1 text-[10px] text-cyan-200">
+                          <span className="truncate">
+                            Copiado: <strong>{copiedStyle.sourceName}</strong>
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={handleApplyCopiedStyleToAll}
+                              className="rounded bg-cyan-400/20 px-1.5 py-0.5 font-medium text-cyan-100 hover:bg-cyan-400/35"
+                              title="Aplicar este estilo a todos los widgets"
+                            >
+                              A todos
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCopiedStyle(null)}
+                              className="rounded p-0.5 text-cyan-300/80 hover:bg-white/10 hover:text-white"
+                              title="Limpiar estilo copiado"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
 

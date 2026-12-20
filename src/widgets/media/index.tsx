@@ -24,30 +24,68 @@ const EQUALIZER_BARS = [
   { delay: '210ms', duration: '610ms', minH: 30, maxH: 95 },
 ];
 
+const GUID_LIKE_RE =
+  /^[{(]?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[})]?$/i;
+
+function isOpaqueAppId(value: string): boolean {
+  if (GUID_LIKE_RE.test(value)) return true;
+  // Filter long raw hashes / internal identifiers without spaces
+  if (value.length >= 24 && !/\s/.test(value) && /^[0-9a-f_{}-]+$/i.test(value)) {
+    return true;
+  }
+  return false;
+}
+
 function formatAppName(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return '';
+  if (!trimmed || isOpaqueAppId(trimmed)) return '';
+
+  const lowerFull = trimmed.toLowerCase();
+  if (lowerFull.includes('spotify')) return 'Spotify';
+  if (lowerFull.includes('tidal')) return 'TIDAL';
+  if (lowerFull.includes('applemusic') || lowerFull.includes('itunes')) return 'Apple Music';
+  if (lowerFull.includes('youtube music')) return 'YT Music';
+  if (lowerFull.includes('youtube')) return 'YouTube';
+  if (lowerFull.includes('microsoft edge') || lowerFull.includes('msedge')) return 'Edge';
+  if (lowerFull.includes('google chrome')) return 'Chrome';
+  if (lowerFull.includes('brave')) return 'Brave';
+  if (lowerFull.includes('firefox')) return 'Firefox';
+  if (lowerFull.includes('opera')) return 'Opera';
+  if (lowerFull.includes('vivaldi')) return 'Vivaldi';
+  if (lowerFull.includes('vlc')) return 'VLC';
+
   let candidate = trimmed;
+  // Extract executable/app segment if Windows returned a path (e.g. `{GUID}\...\msedge.exe`)
+  if (candidate.includes('\\') || candidate.includes('/')) {
+    candidate = candidate.split(/[\\/]/).filter(Boolean).pop() || '';
+  }
   if (candidate.includes('!')) {
     candidate = candidate.split('!').pop() || candidate;
   }
-  candidate = candidate.replace(/\.exe$/i, '');
+  candidate = candidate.replace(/\.exe$/i, '').trim();
+
+  if (!candidate || isOpaqueAppId(candidate)) return '';
+
+  // If it's a readable display name with spaces (resolved by Windows Shell), keep it clean
+  if (/\s/.test(candidate)) {
+    return candidate;
+  }
+
   if (candidate.includes('.')) {
-    const lower = candidate.toLowerCase();
-    if (lower.includes('spotify')) return 'Spotify';
-    if (lower.includes('tidal')) return 'TIDAL';
-    if (lower.includes('applemusic') || lower.includes('itunes')) return 'Apple Music';
-    if (lower.includes('youtube')) return 'YouTube';
-    if (lower.includes('vlc')) return 'VLC';
     candidate = candidate.split('.').pop() || candidate;
   }
+
+  if (!candidate || isOpaqueAppId(candidate)) return '';
+
   const map: Record<string, string> = {
     spotify: 'Spotify',
     msedge: 'Edge',
+    edge: 'Edge',
     chrome: 'Chrome',
     firefox: 'Firefox',
     brave: 'Brave',
     opera: 'Opera',
+    vivaldi: 'Vivaldi',
     vlc: 'VLC',
     foobar2000: 'foobar2000',
     musicbee: 'MusicBee',
@@ -312,8 +350,9 @@ function MediaWidget({ instance, resolvedTheme }: WidgetComponentProps) {
               </span>
               {media?.hasSession && friendlyApp ? (
                 <span
-                  className="shrink-0 rounded-full border border-white/10 bg-white/[0.08] px-2 py-0.5 text-[0.65em] font-semibold tracking-wide"
+                  className="max-w-[96px] shrink-0 truncate rounded-full border border-white/10 bg-white/[0.08] px-2 py-0.5 text-[0.65em] font-semibold tracking-wide"
                   style={{ color: resolvedTheme.accentColor }}
+                  title={friendlyApp}
                 >
                   {friendlyApp}
                 </span>
