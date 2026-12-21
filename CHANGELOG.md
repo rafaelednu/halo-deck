@@ -5,6 +5,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-20
+
+### Added
+- Migración automática única al iniciar para incorporar **Discord**, **LoL Companion**, **Marco de Fotos** y **Panel Web Embebido** a la lista de **Widget Studio** en instalaciones actualizadas desde versiones anteriores (desactivados por defecto hasta que los enciendas, y sin reaparecer si los eliminas).
+
+### Changed
+- El modal **`+ Añadir Widget`** abre por defecto en **Plantillas registradas** para acceder al catálogo completo de inmediato.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
