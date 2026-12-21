@@ -35,6 +35,7 @@ interface PersistedStateV1 {
   activePageIndex: number;
   widgets: WidgetInstance[];
   customPresets: ThemePreset[];
+  migratedWidgetIds?: string[];
 }
 
 function createId(prefix: string): string {
@@ -194,8 +195,69 @@ function createSeedWidgets(monitorId: string): WidgetInstance[] {
       settings: { defaultMinutes: 25 },
       poppedOut: false,
     },
+    {
+      instanceId: 'discord-1',
+      widgetId: 'discord',
+      title: 'Discord',
+      enabled: false,
+      monitorId,
+      pageId: 'page-2',
+      layout: { x: 0, y: 6, w: 12, h: 5 },
+      settings: {
+        showServersSidebar: true,
+        showChannelsList: true,
+        showVolumeSliders: true,
+        pollSeconds: 3,
+      },
+      poppedOut: false,
+      desktopBounds: { x: 420, y: 60, width: 620, height: 390 },
+      layer: 'inherit',
+      locked: false,
+    },
+    {
+      instanceId: 'lol-companion-1',
+      widgetId: 'lol-companion',
+      title: 'LoL Companion',
+      enabled: false,
+      monitorId,
+      pageId: 'page-2',
+      layout: { x: 12, y: 6, w: 12, h: 5 },
+      settings: {
+        endpoint: 'https://127.0.0.1:2999/liveclientdata/allgamedata',
+        demoMode: false,
+        pollSeconds: 4,
+      },
+      poppedOut: false,
+      desktopBounds: { x: 420, y: 470, width: 640, height: 380 },
+      layer: 'inherit',
+      locked: false,
+    },
+    {
+      instanceId: 'photo-frame-1',
+      widgetId: 'photo-frame',
+      title: 'Marco de Fotos',
+      enabled: false,
+      monitorId,
+      pageId: 'page-2',
+      layout: { x: 12, y: 4, w: 6, h: 4 },
+      settings: { intervalSeconds: 10, fitMode: 'cover', showControls: true },
+      poppedOut: false,
+    },
+    {
+      instanceId: 'web-embed-1',
+      widgetId: 'web-embed',
+      title: 'Panel Web Embebido',
+      enabled: false,
+      monitorId,
+      pageId: 'page-2',
+      layout: { x: 18, y: 4, w: 6, h: 4 },
+      settings: { title: 'Panel Web' },
+      poppedOut: false,
+    },
   ];
 }
+
+const AUTO_MIGRATE_WIDGET_IDS = ['discord', 'lol-companion', 'photo-frame', 'web-embed'] as const;
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -211,6 +273,7 @@ function schedulePersist(getState: () => HaloStoreState) {
       activePageIndex: state.activePageIndex,
       widgets: state.widgets,
       customPresets,
+      migratedWidgetIds: state.migratedWidgetIds,
     };
     await platform.store.set('halo_deck_state', payload);
     await platform.events.emitStateUpdated();
@@ -226,6 +289,7 @@ export interface HaloStoreState {
   studioSelectedInstanceId: string | null;
   widgets: WidgetInstance[];
   themePresets: ThemePreset[];
+  migratedWidgetIds: string[];
   secretsCache: Record<string, string>;
   missingSecretsQueue: MissingSecretsEntry[];
 
@@ -289,6 +353,7 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
   studioSelectedInstanceId: null,
   widgets: createSeedWidgets(initialProfile.monitorId),
   themePresets: [...BUILT_IN_PRESETS],
+  migratedWidgetIds: [...AUTO_MIGRATE_WIDGET_IDS],
   secretsCache: {},
   missingSecretsQueue: [],
 
@@ -309,20 +374,46 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
           ...BUILT_IN_PRESETS,
           ...(Array.isArray(saved.customPresets) ? saved.customPresets.filter((p) => !p.builtIn) : []),
         ];
+        const existingWidgets = Array.isArray(saved.widgets) ? saved.widgets : [];
+        const migratedSet = new Set(
+          Array.isArray(saved.migratedWidgetIds) ? saved.migratedWidgetIds : []
+        );
+        const activeProf =
+          saved.profiles.find((p) => p.id === saved.activeProfileId) ?? saved.profiles[0];
+        const seedAll = createSeedWidgets(activeProf?.monitorId ?? 'DISPLAY1');
+        const additions: WidgetInstance[] = [];
+        for (const wid of AUTO_MIGRATE_WIDGET_IDS) {
+          if (migratedSet.has(wid)) continue;
+          migratedSet.add(wid);
+          const alreadyHas = existingWidgets.some((w) => w.widgetId === wid);
+          if (!alreadyHas) {
+            const templateSeed = seedAll.find((s) => s.widgetId === wid);
+            if (templateSeed) {
+              additions.push(templateSeed);
+            }
+          }
+        }
+        const finalWidgets = additions.length > 0 ? [...existingWidgets, ...additions] : existingWidgets;
+        const nextMigrated = Array.from(migratedSet);
+
         set({
           hydrated: true,
           activeProfileId: saved.activeProfileId || saved.profiles[0].id,
           profiles: saved.profiles,
           activePageIndex: Math.max(0, saved.activePageIndex ?? 0),
-          widgets: Array.isArray(saved.widgets) ? saved.widgets : [],
+          widgets: finalWidgets,
           themePresets: mergedPresets,
+          migratedWidgetIds: nextMigrated,
           secretsCache: secretsEntries,
           studioSelectedInstanceId:
             studioTarget ??
             get().studioSelectedInstanceId ??
-            saved.widgets?.[0]?.instanceId ??
+            finalWidgets?.[0]?.instanceId ??
             null,
         });
+        if (additions.length > 0 || !Array.isArray(saved.migratedWidgetIds)) {
+          schedulePersist(get);
+        }
       } else {
         const defaultProf = createDefaultProfile();
         const seedWidgets = createSeedWidgets(defaultProf.monitorId);

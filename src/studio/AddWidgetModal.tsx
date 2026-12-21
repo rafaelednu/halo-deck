@@ -135,7 +135,7 @@ export function AddWidgetModal({
   onAddTemplate,
   onNotify,
 }: AddWidgetModalProps) {
-  const [activeTab, setActiveTab] = useState<AddPathTab>('scratch');
+  const [activeTab, setActiveTab] = useState<AddPathTab>('templates');
   const [scratchMode, setScratchMode] = useState<ScratchMode>('api-rules');
   const [codeTab, setCodeTab] = useState<'html' | 'css' | 'js'>('html');
 
