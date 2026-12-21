@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpCircle,
+  Braces,
   ClipboardPaste,
   Code2,
   Copy,
@@ -32,7 +33,7 @@ import {
 import { WidgetCard } from '../app/WidgetCard.tsx';
 import { SecretPromptModal } from '../app/SecretPromptModal.tsx';
 import { isTauri, platform } from '../core/platform.ts';
-import { getWidgetDefinition, getWidgetsByCategory } from '../core/registry.ts';
+import { getWidgetDefinition } from '../core/registry.ts';
 import { resolveWidgetLayer, useHaloStore } from '../core/store.ts';
 import { FONT_FAMILY_OPTIONS, resolveWidgetTheme } from '../core/theme.ts';
 import { checkForUpdates, downloadAndInstallUpdate } from '../core/updater.ts';
@@ -42,16 +43,22 @@ import type {
   SettingsField,
   ThemeTokens,
   UpdateInfo,
-  WidgetCategory,
   WidgetLayerSetting,
   WidgetStyleOverride,
   WidgetVisibilityOptions,
   WindowLayer,
 } from '../core/types.ts';
-import { exportLayout, importLayout, installWidgetPack } from '../sdk/index.ts';
+import {
+  exportLayout,
+  exportWidgetPack,
+  importLayout,
+  installWidgetPack,
+} from '../sdk/index.ts';
+import { AddWidgetModal } from './AddWidgetModal.tsx';
+import { RulesEditorPanel } from './RulesEditorPanel.tsx';
 
 type PreviewMode = 'widget' | '2560x720' | '1920x1080';
-type InspectorTab = 'design' | 'settings' | 'css';
+type InspectorTab = 'design' | 'settings' | 'rules' | 'css';
 type ThemeEditScope = 'global' | 'widget';
 
 interface CopiedWidgetStyle {
@@ -60,15 +67,6 @@ interface CopiedWidgetStyle {
   styleOverride: WidgetStyleOverride;
   customCss: string;
 }
-
-const CATEGORY_LABELS: Record<WidgetCategory, string> = {
-  sistema: 'Sistema',
-  productividad: 'Productividad',
-  homelab: 'Homelab',
-  multimedia: 'Multimedia',
-  utilidades: 'Utilidades',
-  externos: 'Externos (.halowidget)',
-};
 
 export function WidgetStudio() {
   const activeProfileId = useHaloStore((s) => s.activeProfileId);
@@ -85,6 +83,7 @@ export function WidgetStudio() {
   const toggleWidgetEnabled = useHaloStore((s) => s.toggleWidgetEnabled);
   const assignWidgetMonitor = useHaloStore((s) => s.assignWidgetMonitor);
   const updateWidgetTitle = useHaloStore((s) => s.updateWidgetTitle);
+  const updateWidgetLayout = useHaloStore((s) => s.updateWidgetLayout);
   const updateWidgetSettings = useHaloStore((s) => s.updateWidgetSettings);
   const updateWidgetStyleOverride = useHaloStore((s) => s.updateWidgetStyleOverride);
   const updateWidgetCustomCss = useHaloStore((s) => s.updateWidgetCustomCss);
@@ -202,8 +201,6 @@ export function WidgetStudio() {
     });
   }, [widgets, searchQuery]);
 
-  const widgetsByCategory = getWidgetsByCategory();
-
   if (!profile) return null;
 
   const activeThemeTokens: ThemeTokens =
@@ -285,17 +282,31 @@ export function WidgetStudio() {
   };
 
   const handleInstallPack = async () => {
-    const opened = await platform.dialog.openFile({
-      title: 'Instalar paquete .halowidget',
-      filters: [{ name: 'Halo Widget Pack', extensions: ['halowidget', 'zip'] }],
-    });
-    if (!opened) return;
-    const pack = await installWidgetPack(opened.bytes);
-    if (pack) {
-      addWidget(pack.manifest.id);
-      notify(`Widget "${pack.manifest.name}" instalado.`);
-    } else {
-      notify('Soporte completo de paquetes .halowidget listo en SDK.');
+    try {
+      const opened = await platform.dialog.openFile({
+        title: 'Instalar paquete .halowidget',
+        filters: [{ name: 'Halo Widget Pack', extensions: ['halowidget', 'zip'] }],
+      });
+      if (!opened) return;
+      const pack = await installWidgetPack(opened.bytes);
+      if (pack) {
+        addWidget(pack.manifest.id);
+        notify(`Widget "${pack.manifest.name}" instalado.`);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Error instalando paquete .halowidget.');
+    }
+  };
+
+  const handleExportSelectedWidgetPack = async () => {
+    if (!selectedWidget) return;
+    try {
+      const ok = await exportWidgetPack(selectedWidget.widgetId, selectedWidget);
+      if (ok) {
+        notify(`Paquete "${selectedWidget.title || selectedWidget.widgetId}.halowidget" exportado (sin secretos).`);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Error exportando .halowidget.');
     }
   };
 
@@ -524,52 +535,7 @@ export function WidgetStudio() {
             </div>
           </div>
 
-          {showPicker ? (
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-sky-300">
-                  Plantillas registradas
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowPicker(false)}
-                  className="text-[11px] text-slate-400 hover:text-white"
-                >
-                  Cerrar
-                </button>
-              </div>
-              {(Object.keys(widgetsByCategory) as WidgetCategory[]).map((cat) => {
-                const defs = widgetsByCategory[cat];
-                if (defs.length === 0) return null;
-                return (
-                  <div key={cat} className="space-y-1.5">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      {CATEGORY_LABELS[cat]}
-                    </div>
-                    {defs.map((def) => (
-                      <button
-                        key={def.id}
-                        type="button"
-                        onClick={() => {
-                          const created = addWidget(def.id);
-                          setSelectedId(created.instanceId);
-                          setShowPicker(false);
-                        }}
-                        className="flex w-full items-start justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-left transition hover:border-sky-400/50 hover:bg-sky-500/10"
-                      >
-                        <div>
-                          <div className="text-xs font-semibold text-white">{def.name}</div>
-                          <div className="text-[11px] text-slate-400">{def.description}</div>
-                        </div>
-                        <Plus className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                      </button>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
               {filteredWidgets.map((w) => {
                 const isSelected = selectedWidget?.instanceId === w.instanceId;
                 const def = getWidgetDefinition(w.widgetId);
@@ -711,7 +677,6 @@ export function WidgetStudio() {
                 );
               })}
             </div>
-          )}
 
           {/* Import / Export Footer */}
           <div className="space-y-2 border-t border-white/10 bg-slate-900/80 p-3">
@@ -875,14 +840,15 @@ export function WidgetStudio() {
           </div>
         </section>
 
-        {/* RIGHT INSPECTOR: Design | Widget Settings | Custom CSS */}
+        {/* RIGHT INSPECTOR: Design | Widget Settings | Rules | Custom CSS */}
         <aside className="flex min-h-0 flex-col border-l border-white/10 bg-slate-900/60">
-          <div className="grid shrink-0 grid-cols-3 border-b border-white/10 bg-slate-950/60 p-1.5">
+          <div className="grid shrink-0 grid-cols-4 border-b border-white/10 bg-slate-950/60 p-1.5">
             {(
               [
                 { id: 'design', label: 'Diseño', icon: Palette },
                 { id: 'settings', label: 'Ajustes', icon: Sliders },
-                { id: 'css', label: 'CSS Propio', icon: Code2 },
+                { id: 'rules', label: 'Reglas', icon: Braces },
+                { id: 'css', label: 'CSS', icon: Code2 },
               ] as const
             ).map(({ id, label, icon: Icon }) => (
               <button
@@ -1312,9 +1278,20 @@ export function WidgetStudio() {
               selectedWidget ? (
                 <div className="space-y-4">
                   <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                       Título del widget
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => void handleExportSelectedWidgetPack()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                      title="Exportar este widget como paquete .halowidget (sin secretos)"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>Exportar .halowidget</span>
+                    </button>
+                  </div>
                     <input
                       type="text"
                       value={selectedWidget.title ?? ''}
@@ -1512,6 +1489,25 @@ export function WidgetStudio() {
               )
             ) : null}
 
+            {inspectorTab === 'rules' ? (
+              selectedWidget ? (
+                <RulesEditorPanel
+                  rulesJson={
+                    typeof selectedWidget.settings.rulesJson === 'string'
+                      ? selectedWidget.settings.rulesJson
+                      : ''
+                  }
+                  onChange={(nextJson) =>
+                    updateWidgetSettings(selectedWidget.instanceId, { rulesJson: nextJson })
+                  }
+                />
+              ) : (
+                <div className="text-xs text-slate-400">
+                  Selecciona un widget para editar sus reglas JSON.
+                </div>
+              )
+            ) : null}
+
             {inspectorTab === 'css' ? (
               selectedWidget ? (
                 <div className="flex h-full flex-col space-y-3">
@@ -1576,6 +1572,33 @@ export function WidgetStudio() {
           </div>
         </aside>
       </div>
+
+      <AddWidgetModal
+        open={showPicker}
+        onClose={() => setShowPicker(false)}
+        onNotify={notify}
+        onAddTemplate={(widgetId, overrides) => {
+          const created = addWidget(widgetId);
+          if (overrides?.title) {
+            updateWidgetTitle(created.instanceId, overrides.title);
+          }
+          if (overrides?.layout) {
+            updateWidgetLayout([
+              {
+                i: created.instanceId,
+                x: created.layout.x,
+                y: created.layout.y,
+                w: overrides.layout.w,
+                h: overrides.layout.h,
+              },
+            ]);
+          }
+          if (overrides?.settings) {
+            updateWidgetSettings(created.instanceId, overrides.settings);
+          }
+          setSelectedId(created.instanceId);
+        }}
+      />
 
       <SecretPromptModal />
     </div>

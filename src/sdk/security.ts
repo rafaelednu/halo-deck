@@ -260,6 +260,20 @@ export function validateManifest(
       ? (obj.category as WidgetCategory)
       : 'externos';
 
+  const baseSettings = validateSettingsSchema(obj.settingsSchema);
+  const rawSecretFields = validateSettingsSchema(obj.secretFields).map((f) => ({
+    ...f,
+    secret: true,
+  }));
+  const seenKeys = new Set(baseSettings.map((f) => f.key));
+  const mergedSchema: SettingsField[] = [...baseSettings];
+  for (const sf of rawSecretFields) {
+    if (!seenKeys.has(sf.key)) {
+      seenKeys.add(sf.key);
+      mergedSchema.push(sf);
+    }
+  }
+
   return {
     id,
     name: obj.name.trim(),
@@ -277,7 +291,8 @@ export function validateManifest(
       system: Array.from(systemPerms),
     },
     allowedHosts: Array.from(networkHosts),
-    settingsSchema: validateSettingsSchema(obj.settingsSchema),
+    settingsSchema: mergedSchema,
+    secretFields: rawSecretFields.length > 0 ? rawSecretFields : undefined,
   };
 }
 

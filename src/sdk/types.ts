@@ -1,3 +1,4 @@
+import type { RulesDocument } from '../core/rulesEngine.ts';
 import type {
   DashboardProfile,
   SettingsField,
@@ -29,12 +30,16 @@ export interface HaloWidgetManifest {
   /** Legacy alias supported alongside permissions.network */
   allowedHosts?: string[];
   settingsSchema: SettingsField[];
+  /** Optional explicit secret fields stored exclusively in secrets.json */
+  secretFields?: SettingsField[];
 }
 
 export interface ExternalWidgetPack {
   manifest: HaloWidgetManifest;
   entryHtml: string;
   assets: Record<string, string>;
+  rules?: RulesDocument;
+  isUserCreated?: boolean;
   installedAt: string;
 }
 

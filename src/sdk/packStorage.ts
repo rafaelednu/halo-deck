@@ -1,14 +1,24 @@
 import { createElement } from 'react';
 import JSZip from 'jszip';
 import { isTauri, platform } from '../core/platform.ts';
-import { registerExternalWidget, unregisterExternalWidget } from '../core/registry.ts';
-import type { WidgetComponentProps, WidgetDefinition } from '../core/types.ts';
+import {
+  getWidgetDefinition,
+  registerExternalWidget,
+  unregisterExternalWidget,
+} from '../core/registry.ts';
+import { parseRulesDocument, type RulesDocument } from '../core/rulesEngine.ts';
+import type { WidgetComponentProps, WidgetDefinition, WidgetInstance } from '../core/types.ts';
 import { ExternalWidgetHost } from './ExternalWidgetHost.tsx';
 import {
+  getLoadedPackFromCache,
   registerLoadedPackCache,
   unregisterLoadedPackCache,
 } from './hostHelpers.ts';
-import { normalizeArchivePath, validateManifest } from './security.ts';
+import {
+  normalizeArchivePath,
+  stripSecretFieldsFromSettings,
+  validateManifest,
+} from './security.ts';
 import type { ExternalWidgetPack } from './types.ts';
 
 const LOCAL_WIDGETS_KEY = 'halo-deck-ext-widgets';
@@ -289,9 +299,24 @@ export async function installWidgetPack(
   }
   const entryHtml = await entryObj.async('string');
 
+  let rules: RulesDocument | undefined;
+  const rulesEntry = relativeFiles.get('rules.json');
+  if (rulesEntry) {
+    try {
+      const parsedRules = parseRulesDocument(await rulesEntry.async('string'));
+      if (!parsedRules.error) {
+        rules = parsedRules.doc;
+      }
+    } catch {
+      // Ignore optional malformed rules.json
+    }
+  }
+
   const assets: Record<string, string> = {};
   for (const [relPath, zipObj] of relativeFiles.entries()) {
-    if (relPath === 'manifest.json' || relPath === manifest.entry) continue;
+    if (relPath === 'manifest.json' || relPath === manifest.entry || relPath === 'rules.json') {
+      continue;
+    }
     const ext = getFileExtension(relPath);
     if (TEXT_EXTENSIONS.has(ext)) {
       assets[relPath] = await zipObj.async('string');
@@ -306,6 +331,7 @@ export async function installWidgetPack(
     manifest,
     entryHtml,
     assets,
+    rules,
     installedAt: new Date().toISOString(),
   };
 
@@ -316,7 +342,159 @@ export async function installWidgetPack(
   await persistPacks(next);
 
   registerPackInRegistry(pack);
+  void platform.events.emitStateUpdated();
   return pack;
+}
+
+/**
+ * Persists a user-created widget pack (built from scratch in Widget Studio) into local storage
+ * and registers it immediately in the widget registry.
+ */
+export async function saveCustomWidgetPack(
+  pack: ExternalWidgetPack
+): Promise<ExternalWidgetPack> {
+  const validated = validateManifest(pack.manifest);
+  const normalized: ExternalWidgetPack = {
+    ...pack,
+    manifest: validated,
+    isUserCreated: true,
+    installedAt: new Date().toISOString(),
+  };
+
+  await writeUnpackedFilesToTauriAppData(normalized);
+  const existing = await loadSavedPacks();
+  const next = [...existing.filter((p) => p.manifest.id !== validated.id), normalized];
+  await persistPacks(next);
+  registerPackInRegistry(normalized);
+  void platform.events.emitStateUpdated();
+  return normalized;
+}
+
+/**
+ * Exports any widget (user-created, external, or built-in instance) as a `.halowidget` ZIP package,
+ * stripping all secret field values automatically.
+ */
+export async function exportWidgetPack(
+  widgetId: string,
+  instance?: WidgetInstance
+): Promise<boolean> {
+  const cachedPack = getLoadedPackFromCache(widgetId);
+  const def = getWidgetDefinition(widgetId);
+  const zip = new JSZip();
+
+  if (cachedPack) {
+    const manifestOut = {
+      ...cachedPack.manifest,
+      settingsSchema: cachedPack.manifest.settingsSchema.map((f) =>
+        f.secret ? { ...f, defaultValue: '' } : f
+      ),
+    };
+    zip.file('manifest.json', JSON.stringify(manifestOut, null, 2));
+    zip.file(cachedPack.manifest.entry || 'index.html', cachedPack.entryHtml);
+    if (cachedPack.rules) {
+      zip.file('rules.json', JSON.stringify(cachedPack.rules, null, 2));
+    }
+    for (const [relPath, content] of Object.entries(cachedPack.assets ?? {})) {
+      const safePath = normalizeArchivePath(relPath);
+      if (content.startsWith('data:') && content.includes(';base64,')) {
+        const bytes = fromDataUrlToBytes(content);
+        if (bytes) zip.file(safePath, bytes);
+      } else {
+        zip.file(safePath, content);
+      }
+    }
+  } else {
+    const cleanSettings = instance
+      ? stripSecretFieldsFromSettings(widgetId, instance.settings ?? {}, def?.settingsSchema)
+      : {};
+    const title = instance?.title || def?.name || widgetId;
+    const secretFields = (def?.settingsSchema ?? []).filter((f) => f.secret).map((f) => ({
+      ...f,
+      defaultValue: '',
+      secret: true,
+    }));
+    const publicSchema = (def?.settingsSchema ?? [])
+      .filter((f) => !f.secret)
+      .map((f) => ({
+        ...f,
+        defaultValue: cleanSettings[f.key] !== undefined ? cleanSettings[f.key] : f.defaultValue,
+      }));
+
+    const hosts = new Set<string>();
+    for (const val of Object.values(cleanSettings)) {
+      if (typeof val === 'string' && /^https?:\/\//i.test(val)) {
+        try {
+          hosts.add(new URL(val).host.toLowerCase());
+        } catch {
+          // ignore invalid URL
+        }
+      }
+    }
+
+    const exportManifest = {
+      id: `custom-${widgetId}`,
+      name: title,
+      version: '1.0.0',
+      description: def?.description || `Widget exportado desde Halo Deck (${title})`,
+      icon: def?.icon || 'Sparkles',
+      category: 'externos' as const,
+      entry: 'index.html',
+      defaultSize: def?.defaultSize ?? { w: 6, h: 4 },
+      permissions: {
+        network: Array.from(hosts),
+        system: [],
+      },
+      settingsSchema: publicSchema,
+      secretFields: secretFields.length > 0 ? secretFields : undefined,
+    };
+
+    const htmlEntry = `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>${title.replace(/</g, '&lt;')}</title>
+  <style>
+    body { font-family: var(--halo-font, system-ui); color: var(--halo-text, #E2E8F0); display:flex; flex-direction:column; gap:8px; padding:6px; }
+    .title { font-size: 1.05em; font-weight: 700; color: var(--halo-accent, #38BDF8); }
+    .meta { font-size: 0.8em; color: var(--halo-muted, #94A3B8); }
+    pre { margin:0; padding:8px; border-radius:10px; background:rgba(255,255,255,0.04); font-size:0.75em; overflow:auto; flex:1; }
+  </style>
+</head>
+<body>
+  <div class="title">${title.replace(/</g, '&lt;')}</div>
+  <div class="meta">Exportado como paquete .halowidget (sin secretos locales).</div>
+  <pre id="out">Cargando configuración...</pre>
+  <script>
+    halo.getConfig().then(function(cfg) {
+      document.getElementById('out').textContent = JSON.stringify(cfg.settings, null, 2);
+    });
+    halo.onUpdate(function(snap) {
+      document.getElementById('out').textContent = JSON.stringify(snap.settings, null, 2);
+    });
+  </script>
+</body>
+</html>`;
+
+    zip.file('manifest.json', JSON.stringify(exportManifest, null, 2));
+    zip.file('index.html', htmlEntry);
+    if (typeof cleanSettings.rulesJson === 'string' && cleanSettings.rulesJson.trim()) {
+      zip.file('rules.json', cleanSettings.rulesJson);
+    }
+  }
+
+  const bytes = await zip.generateAsync({
+    type: 'uint8array',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 9 },
+  });
+
+  const safeFile = (cachedPack?.manifest.id || widgetId).replace(/[^a-zA-Z0-9_-]/g, '-');
+  return platform.dialog.saveBinaryFile({
+    title: 'Exportar paquete .halowidget',
+    defaultName: `${safeFile}.halowidget`,
+    filters: [{ name: 'Halo Widget Pack', extensions: ['halowidget', 'zip'] }],
+    bytes,
+  });
 }
 
 /**
@@ -328,10 +506,12 @@ export async function listExternalWidgets(): Promise<ExternalWidgetPack[]> {
   for (const pack of packs) {
     try {
       const validatedManifest = validateManifest(pack.manifest);
-      const normalizedPack: ExternalWidgetPack = {
+        const normalizedPack: ExternalWidgetPack = {
         manifest: validatedManifest,
         entryHtml: typeof pack.entryHtml === 'string' ? pack.entryHtml : '',
         assets: pack.assets && typeof pack.assets === 'object' ? pack.assets : {},
+        rules: pack.rules,
+        isUserCreated: Boolean(pack.isUserCreated),
         installedAt: pack.installedAt || new Date().toISOString(),
       };
       registerPackInRegistry(normalizedPack);

@@ -1,3 +1,4 @@
+import type { RulesDocument } from '../core/rulesEngine.ts';
 import type { ThemeTokens } from '../core/types.ts';
 import {
   getAllowedNetworkHosts,
@@ -89,6 +90,7 @@ function buildBridgeBootstrapScript(
   widgetId: string,
   initialSettings: Record<string, unknown>,
   initialTheme: ExternalThemeTokens,
+  initialRules: RulesDocument | null,
   permissions: { network: string[]; system: string[] }
 ): string {
   const payload = safeJsonForInlineScript({
@@ -97,6 +99,7 @@ function buildBridgeBootstrapScript(
     widgetId,
     settings: initialSettings,
     theme: initialTheme,
+    rules: initialRules,
     permissions,
   });
 
@@ -106,11 +109,24 @@ function buildBridgeBootstrapScript(
   var TOKEN = BOOT.bridgeToken;
   var currentSettings = BOOT.settings || {};
   var currentTheme = BOOT.theme || {};
+  var currentRules = BOOT.rules || { version: 1, rules: [] };
   var settingsListeners = [];
   var themeListeners = [];
+  var updateListeners = [];
   var metricsListeners = [];
   var pending = Object.create(null);
   var seq = 0;
+
+  function emitUpdate() {
+    var snapshot = {
+      settings: Object.assign({}, currentSettings),
+      theme: Object.assign({}, currentTheme),
+      rules: currentRules
+    };
+    updateListeners.slice().forEach(function(fn) {
+      try { fn(snapshot); } catch (e) {}
+    });
+  }
 
   function applyThemeVars(theme) {
     if (!theme) return;
@@ -163,6 +179,7 @@ function buildBridgeBootstrapScript(
       settingsListeners.slice().forEach(function(fn) {
         try { fn(currentSettings); } catch (e) {}
       });
+      emitUpdate();
       return;
     }
 
@@ -172,6 +189,13 @@ function buildBridgeBootstrapScript(
       themeListeners.slice().forEach(function(fn) {
         try { fn(currentTheme); } catch (e) {}
       });
+      emitUpdate();
+      return;
+    }
+
+    if (msg.type === 'halo:rules-update') {
+      currentRules = msg.rules || { version: 1, rules: [] };
+      emitUpdate();
       return;
     }
 
@@ -191,6 +215,26 @@ function buildBridgeBootstrapScript(
     },
     getSettings: function() {
       return Promise.resolve(Object.assign({}, currentSettings));
+    },
+    getConfig: function() {
+      return Promise.resolve({
+        instanceId: BOOT.instanceId,
+        widgetId: BOOT.widgetId,
+        settings: Object.assign({}, currentSettings),
+        theme: Object.assign({}, currentTheme),
+        rules: currentRules
+      });
+    },
+    getRules: function() {
+      return Promise.resolve(currentRules);
+    },
+    onUpdate: function(cb) {
+      if (typeof cb !== 'function') return function() {};
+      updateListeners.push(cb);
+      return function() {
+        var idx = updateListeners.indexOf(cb);
+        if (idx >= 0) updateListeners.splice(idx, 1);
+      };
     },
     onSettingsChange: function(cb) {
       if (typeof cb !== 'function') return function() {};
@@ -288,7 +332,8 @@ export function buildWidgetSrcDoc(
   bridgeToken: string,
   instanceId: string,
   initialSettings: Record<string, unknown>,
-  initialTheme: ExternalThemeTokens
+  initialTheme: ExternalThemeTokens,
+  initialRules: RulesDocument | null = null
 ): string {
   const entryPath = pack.manifest.entry || 'index.html';
   const assets = pack.assets ?? {};
@@ -344,6 +389,7 @@ export function buildWidgetSrcDoc(
 
   const baseStyle = `<style id="halo-sdk-base">
 :root {
+  color-scheme: dark;
   --halo-accent: ${initialTheme.accentColor};
   --halo-text: ${initialTheme.textColor};
   --halo-muted: ${initialTheme.mutedColor};
@@ -371,6 +417,7 @@ html, body {
     pack.manifest.id,
     initialSettings,
     initialTheme,
+    initialRules ?? pack.rules ?? null,
     {
       network: getAllowedNetworkHosts(pack.manifest),
       system: pack.manifest.permissions?.system ?? [],

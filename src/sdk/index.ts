@@ -12,10 +12,12 @@ export type {
 export { ExternalWidgetHost } from './ExternalWidgetHost.tsx';
 export { buildWidgetSrcDoc } from './hostHelpers.ts';
 export {
+  exportWidgetPack,
   hydrateExternalWidgets,
   installWidgetPack,
   listExternalWidgets,
   removeExternalWidget,
+  saveCustomWidgetPack,
 } from './packStorage.ts';
 export { exportLayout, importLayout } from './layoutSharing.ts';
 export {

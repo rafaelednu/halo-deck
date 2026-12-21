@@ -1328,5 +1328,38 @@ export const platform = {
       URL.revokeObjectURL(url);
       return true;
     },
+
+    async saveBinaryFile(options: {
+      title?: string;
+      defaultName: string;
+      filters?: { name: string; extensions: string[] }[];
+      bytes: Uint8Array;
+    }): Promise<boolean> {
+      if (isTauri) {
+        const { save } = await import('@tauri-apps/plugin-dialog');
+        const { writeFile } = await import('@tauri-apps/plugin-fs');
+        const path = await save({
+          title: options.title,
+          defaultPath: options.defaultName,
+          filters: options.filters,
+        });
+        if (!path) return false;
+        await writeFile(path, options.bytes);
+        return true;
+      }
+
+      const copy = new Uint8Array(options.bytes.byteLength);
+      copy.set(options.bytes);
+      const blob = new Blob([copy.buffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = options.defaultName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return true;
+    },
   },
 };

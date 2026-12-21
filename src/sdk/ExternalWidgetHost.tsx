@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { platform } from '../core/platform.ts';
+import { parseRulesDocument } from '../core/rulesEngine.ts';
 import {
   buildWidgetSrcDoc,
   createBridgeToken,
@@ -33,10 +34,18 @@ export function ExternalWidgetHost(props: ExternalHostProps) {
 
   const externalTheme = useMemo(() => toExternalTheme(resolvedTheme), [resolvedTheme]);
 
+  const resolvedRules = useMemo(() => {
+    if (typeof instance.settings?.rulesJson === 'string' && instance.settings.rulesJson.trim()) {
+      return parseRulesDocument(instance.settings.rulesJson).doc;
+    }
+    return pack?.rules ?? { version: 1, rules: [] };
+  }, [instance.settings?.rulesJson, pack?.rules]);
+
   const [bootstrap] = useState(() => ({
     token: createBridgeToken(),
     initialSettings: sanitizedSettings,
     initialTheme: externalTheme,
+    initialRules: resolvedRules,
   }));
 
   const srcDoc = useMemo(() => {
@@ -46,12 +55,14 @@ export function ExternalWidgetHost(props: ExternalHostProps) {
       bootstrap.token,
       instance.instanceId,
       bootstrap.initialSettings,
-      bootstrap.initialTheme
+      bootstrap.initialTheme,
+      bootstrap.initialRules
     );
   }, [pack, bootstrap, instance.instanceId]);
 
   const settingsJson = JSON.stringify(sanitizedSettings);
   const themeJson = JSON.stringify(externalTheme);
+  const rulesJsonStr = JSON.stringify(resolvedRules);
 
   useEffect(() => {
     const win = iframeRef.current?.contentWindow;
@@ -78,6 +89,19 @@ export function ExternalWidgetHost(props: ExternalHostProps) {
       '*'
     );
   }, [themeJson, bootstrap.token]);
+
+  useEffect(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      {
+        __haloBridge: bootstrap.token,
+        type: 'halo:rules-update',
+        rules: JSON.parse(rulesJsonStr),
+      },
+      '*'
+    );
+  }, [rulesJsonStr, bootstrap.token]);
 
   useEffect(() => {
     if (!pack) return;
@@ -303,6 +327,7 @@ export function ExternalWidgetHost(props: ExternalHostProps) {
       title={pack.manifest.name}
       sandbox="allow-scripts"
       srcDoc={srcDoc}
+      style={{ colorScheme: 'dark', backgroundColor: 'transparent' }}
       className="h-full w-full border-0 bg-transparent"
     />
   );
