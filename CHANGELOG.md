@@ -5,6 +5,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
+### Added
+- **Flujo `+ Añadir Widget` de 3 caminos en Widget Studio (`AddWidgetModal`):**
+  - **Desde cero (Personalizado):** creador integrado para **Tarjeta API / JSON + Reglas** (sin código), **Widget libre (HTML / CSS / JS)** en iframe sandbox con `window.halo.*`, y **Contenedor en blanco**, con nombre, categoría, icono, tamaño inicial y permisos de hosts.
+  - **Plantillas registradas:** catálogo completo con buscador y nuevas plantillas base editables (`api-rules-card` y `blank-canvas`).
+  - **Importar `.halowidget`:** importación directa y gestión de paquetes locales instalados.
+- **Motor declarativo genérico de reglas (`src/core/rulesEngine.ts`):** soporte para `eq`, `neq`, `gt`, `lt`, `includes`, `anyMatch`, `allMatch` sobre cualquier JSON por dot-path, con **editor dual en Widget Studio** (pestaña **Reglas**: modo **Visual Si / Entonces** + **Editor JSON** con validación en vivo).
+- **SDK `.halowidget` abierto y exportación:** soporte para `secretFields` en `manifest.json` (aislados automáticamente en `secrets.json`), `rules.json` opcional dentro del paquete, puente `window.halo` ampliado (`getConfig`, `getRules`, `onUpdate`, `fetch`, `storage`) y botón **Exportar `.halowidget`** para cualquier widget sin exponer secretos.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added
