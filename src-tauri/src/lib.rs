@@ -439,6 +439,27 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // Focus existing Studio or visible Main window; if hidden in tray/desktop-widgets mode, open Studio
+            if let Some(studio) = app.get_webview_window("studio") {
+                let _ = studio.unminimize();
+                let _ = studio.show();
+                let _ = studio.set_focus();
+                return;
+            }
+            if let Some(main_win) = app.get_webview_window("main") {
+                if main_win.is_visible().unwrap_or(false) {
+                    let _ = main_win.unminimize();
+                    let _ = main_win.show();
+                    let _ = main_win.set_focus();
+                    return;
+                }
+            }
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = open_studio_window(handle, None).await;
+            });
+        }))
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_autostart::init(

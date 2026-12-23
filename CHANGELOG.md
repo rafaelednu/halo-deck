@@ -5,6 +5,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-23
+
+### Added
+- **Instancia única (`tauri-plugin-single-instance`):** si Halo Deck ya está en ejecución e intentas abrirlo nuevamente, el segundo proceso se bloquea automáticamente y se trae al frente la ventana activa de la instancia existente (Widget Studio o ventana principal).
+
 ## [0.8.1] - 2026-12-23
 
 ### Fixed
