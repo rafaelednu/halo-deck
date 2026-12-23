@@ -8,6 +8,8 @@ import {
   KeyRound,
   Mic,
   MicOff,
+  PanelLeftClose,
+  PanelLeftOpen,
   PhoneOff,
   RefreshCw,
   Settings,
@@ -75,18 +77,25 @@ function UserAvatar({
   speaking?: boolean;
   sizeClass?: string;
 }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = Boolean(avatarUrl && failedSrc !== avatarUrl);
   return (
     <div
       className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full text-[0.72em] font-bold text-white transition-all duration-150 ${sizeClass}`}
       style={{
-        background: avatarUrl ? undefined : getAvatarGradient(name),
+        background: showImage ? undefined : getAvatarGradient(name),
         boxShadow: speaking
           ? '0 0 0 2px #34D399, 0 0 12px rgba(52, 211, 153, 0.45)'
           : '0 0 0 1px rgba(255, 255, 255, 0.14)',
       }}
     >
-      {avatarUrl ? (
-        <img src={avatarUrl} alt={name} className="h-full w-full object-cover" />
+      {showImage && avatarUrl ? (
+        <img
+          src={avatarUrl}
+          alt={name}
+          onError={() => setFailedSrc(avatarUrl)}
+          className="h-full w-full object-cover"
+        />
       ) : (
         <span>{getInitials(name)}</span>
       )}
@@ -97,6 +106,7 @@ function UserAvatar({
 function DiscordWidget({
   instance,
   resolvedTheme,
+  updateSettings,
   getSecret,
   setSecret,
   openStudio,
@@ -107,7 +117,7 @@ function DiscordWidget({
   const rawPoll = Number(instance.settings.pollSeconds);
   const pollSeconds = Number.isFinite(rawPoll)
     ? Math.max(1, Math.min(30, Math.round(rawPoll)))
-    : 3;
+    : 2;
 
   const clientId = getSecret('clientId').trim();
   const clientSecret = getSecret('clientSecret').trim();
@@ -120,12 +130,14 @@ function DiscordWidget({
   const [selectedTextChannelId, setSelectedTextChannelId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState(false);
+  const [failedGuildIcons, setFailedGuildIcons] = useState<Record<string, boolean>>({});
   const [authFeedback, setAuthFeedback] = useState<{
     kind: 'info' | 'success' | 'error';
     text: string;
   } | null>(null);
   const [draggingVolumes, setDraggingVolumes] = useState<Record<string, number>>({});
   const draggingRef = useRef<Set<string>>(new Set());
+  const inFlightRef = useRef(false);
 
   const accent = resolvedTheme.accentColor || '#38BDF8';
   const subtleBorder = hexToRgba(
@@ -136,6 +148,8 @@ function DiscordWidget({
 
   const syncDiscord = useCallback(
     async (forceReconnect = false) => {
+      if (inFlightRef.current && !forceReconnect) return;
+      inFlightRef.current = true;
       try {
         if (!isTauri) {
           const next = forceReconnect
@@ -190,31 +204,41 @@ function DiscordWidget({
           participants: [],
           selfUser: null,
         });
+      } finally {
+        inFlightRef.current = false;
       }
     },
     [clientId, accessToken]
   );
 
+  const inVoiceChannel = Boolean(discord?.connected && discord?.activeVoiceChannelId);
+  const effectivePollMs = inVoiceChannel
+    ? 350
+    : Math.min(1500, pollSeconds * 1000);
+
   useEffect(() => {
     let active = true;
-    const run = async (force = false) => {
-      if (!active) return;
-      await syncDiscord(force);
-    };
     const initTimer = window.setTimeout(() => {
-      void run(true);
+      if (active) void syncDiscord(true);
     }, isTauri ? 500 : 0);
-    const intervalId = window.setInterval(() => {
-      if (draggingRef.current.size === 0) {
-        void run(false);
-      }
-    }, pollSeconds * 1000);
     return () => {
       active = false;
       window.clearTimeout(initTimer);
+    };
+  }, [syncDiscord]);
+
+  useEffect(() => {
+    let active = true;
+    const intervalId = window.setInterval(() => {
+      if (active && draggingRef.current.size === 0) {
+        void syncDiscord(false);
+      }
+    }, effectivePollMs);
+    return () => {
+      active = false;
       window.clearInterval(intervalId);
     };
-  }, [syncDiscord, pollSeconds]);
+  }, [syncDiscord, effectivePollMs]);
 
   const textChannels = useMemo(
     () => (discord?.channels ?? []).filter((c) => c.kind === 'text'),
@@ -432,6 +456,34 @@ function DiscordWidget({
 
           <button
             type="button"
+            onClick={() => {
+              const nextCompact = showLeftColumn;
+              updateSettings({
+                showServersSidebar: !nextCompact,
+                showChannelsList: !nextCompact,
+              });
+            }}
+            className="rounded-md p-1 transition hover:bg-white/10"
+            style={{
+              color: !showLeftColumn ? accent : resolvedTheme.mutedColor,
+              backgroundColor: !showLeftColumn ? hexToRgba(accent, 0.14) : 'transparent',
+            }}
+            title={
+              showLeftColumn
+                ? 'Modo compacto: solo controles de voz'
+                : 'Mostrar servidores y canales'
+            }
+            aria-label="Alternar vista compacta de voz"
+          >
+            {showLeftColumn ? (
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            ) : (
+              <PanelLeftOpen className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowSetup((prev) => !prev)}
             className="rounded-md p-1 transition hover:bg-white/10"
             style={{
@@ -498,10 +550,13 @@ function DiscordWidget({
                           style={{ backgroundColor: accent }}
                         />
                       ) : null}
-                      {guild.iconUrl ? (
+                      {guild.iconUrl && !failedGuildIcons[guild.id] ? (
                         <img
                           src={guild.iconUrl}
                           alt={guild.name}
+                          onError={() =>
+                            setFailedGuildIcons((prev) => ({ ...prev, [guild.id]: true }))
+                          }
                           className="h-full w-full rounded-full object-cover"
                         />
                       ) : (

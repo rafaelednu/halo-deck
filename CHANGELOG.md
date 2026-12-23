@@ -5,6 +5,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-23
+
+### Fixed
+- **Discord (iconos de servidores):** `build_guild_icon_url` y `build_avatar_url` en `src-tauri/src/discord.rs` ahora respetan las URLs completas (`https://cdn.discordapp.com/...`) que devuelve Discord RPC `GET_GUILDS` en lugar de envolverlas dos veces, y el frontend incluye fallback automático a iniciales (`onError`).
+- **Discord (latencia de voz y seguimiento de canal):** caché de 10 s para lista de servidores/canales + sondeo rápido adaptativo de `350 ms` cuando estás en llamada (reduciendo la latencia de los aros verdes `SPEAKING_START/STOP` de 3 s a ~0.35 s) y seguimiento automático del servidor al unirte o cambiar de canal de voz desde Discord Desktop.
+
+### Added
+- **Discord (botón de modo compacto "Solo voz"):** botón rápido en el header del widget para ocultar/mostrar la barra de servidores y canales en 1 clic y usarlo como panel de control directo de tu sesión de voz actual.
+
 ## [0.8.2] - 2026-12-23
 
 ### Added

@@ -123,23 +123,30 @@ fn guild_initials(name: &str) -> String {
 }
 
 fn build_avatar_url(user_id: &str, avatar_hash: Option<&str>) -> Option<String> {
-    let hash = avatar_hash?.trim();
-    if hash.is_empty() || user_id.is_empty() {
+    let raw = avatar_hash?.trim();
+    if raw.is_empty() || user_id.is_empty() {
         return None;
     }
-    let ext = if hash.starts_with("a_") { "gif" } else { "png" };
+    if raw.starts_with("https://") || raw.starts_with("http://") || raw.starts_with("data:") {
+        return Some(raw.to_string());
+    }
+    let ext = if raw.starts_with("a_") { "gif" } else { "png" };
     Some(format!(
-        "https://cdn.discordapp.com/avatars/{user_id}/{hash}.{ext}?size=64"
+        "https://cdn.discordapp.com/avatars/{user_id}/{raw}.{ext}?size=64"
     ))
 }
 
 fn build_guild_icon_url(guild_id: &str, icon_hash: Option<&str>) -> Option<String> {
-    let hash = icon_hash?.trim();
-    if hash.is_empty() || guild_id.is_empty() {
+    let raw = icon_hash?.trim();
+    if raw.is_empty() || guild_id.is_empty() {
         return None;
     }
+    if raw.starts_with("https://") || raw.starts_with("http://") || raw.starts_with("data:") {
+        return Some(raw.to_string());
+    }
+    let ext = if raw.starts_with("a_") { "gif" } else { "png" };
     Some(format!(
-        "https://cdn.discordapp.com/icons/{guild_id}/{hash}.png?size=64"
+        "https://cdn.discordapp.com/icons/{guild_id}/{raw}.{ext}?size=64"
     ))
 }
 
@@ -162,8 +169,14 @@ mod ipc_impl {
         authenticated: bool,
         client_id: String,
         selected_guild_id: Option<String>,
+        last_voice_guild_id: Option<String>,
         subscribed_voice_channel_id: Option<String>,
         speaking_users: HashSet<String>,
+        cached_guilds: Vec<DiscordGuild>,
+        guilds_fetched_at: Option<Instant>,
+        cached_channels_guild_id: Option<String>,
+        cached_channels: Vec<DiscordChannel>,
+        channels_fetched_at: Option<Instant>,
         self_user_id: Option<String>,
         self_username: Option<String>,
         self_display_name: Option<String>,
@@ -320,8 +333,14 @@ mod ipc_impl {
                 authenticated: false,
                 client_id: clean_client.to_string(),
                 selected_guild_id: None,
+                last_voice_guild_id: None,
                 subscribed_voice_channel_id: None,
                 speaking_users: HashSet::new(),
+                cached_guilds: Vec::new(),
+                guilds_fetched_at: None,
+                cached_channels_guild_id: None,
+                cached_channels: Vec::new(),
+                channels_fetched_at: None,
                 self_user_id: None,
                 self_username: None,
                 self_display_name: None,
@@ -384,8 +403,14 @@ mod ipc_impl {
                 authenticated: false,
                 client_id: clean_client.to_string(),
                 selected_guild_id: None,
+                last_voice_guild_id: None,
                 subscribed_voice_channel_id: None,
                 speaking_users: HashSet::new(),
+                cached_guilds: Vec::new(),
+                guilds_fetched_at: None,
+                cached_channels_guild_id: None,
+                cached_channels: Vec::new(),
+                channels_fetched_at: None,
                 self_user_id: None,
                 self_username: None,
                 self_display_name: None,
@@ -656,97 +681,139 @@ mod ipc_impl {
                 }
             }
 
-            // 3. Guilds
-            let mut guilds = Vec::new();
-            if let Ok(guilds_frame) = self.send_cmd("GET_GUILDS", None, None) {
-                if let Some(arr) = guilds_frame
-                    .get("data")
-                    .and_then(|d| d.get("guilds"))
-                    .and_then(Value::as_array)
-                {
-                    for g in arr {
-                        let id = g
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        if id.is_empty() {
-                            continue;
-                        }
-                        let name = g
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("Servidor")
-                            .to_string();
-                        let icon_url = build_guild_icon_url(
-                            &id,
-                            g.get("icon_url")
+            // 3. Guilds (cached 10s so fast voice/speaking polls stay <2ms)
+            let guilds_stale = self
+                .guilds_fetched_at
+                .map(|t| t.elapsed().as_secs() >= 10)
+                .unwrap_or(true)
+                || self.cached_guilds.is_empty();
+
+            if guilds_stale {
+                let mut fresh_guilds = Vec::new();
+                if let Ok(guilds_frame) = self.send_cmd("GET_GUILDS", None, None) {
+                    if let Some(arr) = guilds_frame
+                        .get("data")
+                        .and_then(|d| d.get("guilds"))
+                        .and_then(Value::as_array)
+                    {
+                        for g in arr {
+                            let id = g
+                                .get("id")
                                 .and_then(Value::as_str)
-                                .or_else(|| g.get("icon").and_then(Value::as_str)),
-                        );
-                        guilds.push(DiscordGuild {
-                            id,
-                            initials: guild_initials(&name),
-                            name,
-                            icon_url,
-                        });
+                                .unwrap_or("")
+                                .to_string();
+                            if id.is_empty() {
+                                continue;
+                            }
+                            let name = g
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Servidor")
+                                .to_string();
+                            let icon_url = build_guild_icon_url(
+                                &id,
+                                g.get("icon_url")
+                                    .and_then(Value::as_str)
+                                    .or_else(|| g.get("icon").and_then(Value::as_str)),
+                            );
+                            fresh_guilds.push(DiscordGuild {
+                                id,
+                                initials: guild_initials(&name),
+                                name,
+                                icon_url,
+                            });
+                        }
+                    }
+                }
+                if !fresh_guilds.is_empty() {
+                    self.cached_guilds = fresh_guilds;
+                    self.guilds_fetched_at = Some(Instant::now());
+                }
+            }
+            let guilds = self.cached_guilds.clone();
+
+            // Auto-follow the server when user joins or switches voice channel in Discord Desktop
+            if requested_guild_id.is_none() {
+                if let Some(ref vgid) = voice_guild_id {
+                    if self.last_voice_guild_id.as_deref() != Some(vgid.as_str()) {
+                        self.selected_guild_id = Some(vgid.clone());
                     }
                 }
             }
+            self.last_voice_guild_id = voice_guild_id.clone();
 
             if self.selected_guild_id.is_none() {
                 self.selected_guild_id = voice_guild_id
                     .or_else(|| guilds.first().map(|g| g.id.clone()));
             }
 
-            // 4. Channels of selected guild
-            let mut channels = Vec::new();
-            if let Some(gid) = self.selected_guild_id.clone() {
-                if let Ok(ch_frame) =
-                    self.send_cmd("GET_CHANNELS", Some(json!({ "guild_id": gid })), None)
-                {
-                    if let Some(arr) = ch_frame
-                        .get("data")
-                        .and_then(|d| d.get("channels"))
-                        .and_then(Value::as_array)
+            // 4. Channels of selected guild (cached 10s per guild)
+            let channels_stale = self.cached_channels_guild_id != self.selected_guild_id
+                || self
+                    .channels_fetched_at
+                    .map(|t| t.elapsed().as_secs() >= 10)
+                    .unwrap_or(true);
+
+            if channels_stale {
+                let mut fresh_channels = Vec::new();
+                if let Some(gid) = self.selected_guild_id.clone() {
+                    if let Ok(ch_frame) =
+                        self.send_cmd("GET_CHANNELS", Some(json!({ "guild_id": gid })), None)
                     {
-                        for c in arr {
-                            let ctype = c.get("type").and_then(Value::as_u64).unwrap_or(99);
-                            let kind = match ctype {
-                                0 | 5 => "text",
-                                2 | 13 => "voice",
-                                _ => continue,
-                            };
-                            let id = c
-                                .get("id")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string();
-                            let name = c
-                                .get("name")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string();
-                            if id.is_empty() || name.is_empty() {
-                                continue;
+                        if let Some(arr) = ch_frame
+                            .get("data")
+                            .and_then(|d| d.get("channels"))
+                            .and_then(Value::as_array)
+                        {
+                            for c in arr {
+                                let ctype = c.get("type").and_then(Value::as_u64).unwrap_or(99);
+                                let kind = match ctype {
+                                    0 | 5 => "text",
+                                    2 | 13 => "voice",
+                                    _ => continue,
+                                };
+                                let id = c
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string();
+                                let name = c
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string();
+                                if id.is_empty() || name.is_empty() {
+                                    continue;
+                                }
+                                fresh_channels.push(DiscordChannel {
+                                    id,
+                                    guild_id: gid.clone(),
+                                    name,
+                                    kind: kind.to_string(),
+                                    user_count: None,
+                                });
                             }
-                            let user_count = if active_voice_channel_id.as_deref() == Some(id.as_str())
-                            {
-                                Some(participants.len() as u32)
-                            } else {
-                                None
-                            };
-                            channels.push(DiscordChannel {
-                                id,
-                                guild_id: gid.clone(),
-                                name,
-                                kind: kind.to_string(),
-                                user_count,
-                            });
                         }
                     }
+                    self.cached_channels_guild_id = Some(gid);
+                    self.cached_channels = fresh_channels;
+                    self.channels_fetched_at = Some(Instant::now());
                 }
             }
+
+            let channels: Vec<DiscordChannel> = self
+                .cached_channels
+                .iter()
+                .map(|c| {
+                    let mut ch = c.clone();
+                    ch.user_count = if active_voice_channel_id.as_deref() == Some(ch.id.as_str()) {
+                        Some(participants.len() as u32)
+                    } else {
+                        None
+                    };
+                    ch
+                })
+                .collect();
 
             let status = if self_deaf {
                 "deafened"
