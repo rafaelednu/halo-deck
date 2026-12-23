@@ -5,6 +5,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
+### Added
+- **LoL Companion multi-modo (todos los modos de League of Legends):** detección automática de `Grieta del Invocador` (`CLASSIC` / `SWIFTPLAY` / `ULTBOOK`), `ARAM` y `ARAM Caos` (`KIWI`), `Arena` (`CHERRY`), `URF` / `ARURF`, `Uno para Todos` y `Frenesí en el Nexo`, con badge de modo en el header.
+- **Panel de Equipo Enemigo en vivo (`EQUIPO ENEMIGO (5)`):** muestra los campeones rivales con retrato, KDA, mini-iconos de sus ítems y etiquetas automáticas de amenaza (`FED`, `CURA`, `ARM`, `AP`, `CC`), configurable en **Widget Studio** (`showEnemyTeam`).
+- **Build y objetivos adaptados al modo:** en ARAM / ARAM Caos reemplaza ítems no disponibles (`Ángel Guardián` → `Baile de la Muerte`), usa iniciales de Guardián, adapta los consejos a 5v5 y cambia Dragón/Barón por **Reliquias de Vida** y **Oro para resetear**. En modo Demo permite cambiar tanto el modo de juego como el escenario enemigo.
+
 ## [0.6.2] - 2026-12-22
 
 ### Fixed
