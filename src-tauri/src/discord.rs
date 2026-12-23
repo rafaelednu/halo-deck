@@ -20,6 +20,9 @@ pub struct DiscordChannel {
     pub name: String,
     pub kind: String,
     pub user_count: Option<u32>,
+    pub parent_id: Option<String>,
+    pub category_name: Option<String>,
+    pub position: i32,
 }
 
 #[derive(Serialize, Clone)]
@@ -747,7 +750,7 @@ mod ipc_impl {
                     .or_else(|| guilds.first().map(|g| g.id.clone()));
             }
 
-            // 4. Channels of selected guild (cached 10s per guild)
+            // 4. Channels of selected guild (cached 10s per guild, preserving categories & position order)
             let channels_stale = self.cached_channels_guild_id != self.selected_guild_id
                 || self
                     .channels_fetched_at
@@ -765,11 +768,38 @@ mod ipc_impl {
                             .and_then(|d| d.get("channels"))
                             .and_then(Value::as_array)
                         {
+                            // First pass: collect categories (type == 4) with their name & position
+                            let mut categories: std::collections::HashMap<String, (String, i32)> =
+                                std::collections::HashMap::new();
+                            for c in arr {
+                                if c.get("type").and_then(Value::as_u64) == Some(4) {
+                                    let cid = c
+                                        .get("id")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let cname = c
+                                        .get("name")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let cpos = c
+                                        .get("position")
+                                        .and_then(Value::as_i64)
+                                        .unwrap_or(0) as i32;
+                                    if !cid.is_empty() && !cname.is_empty() {
+                                        categories.insert(cid, (cname, cpos));
+                                    }
+                                }
+                            }
+
+                            // Second pass: collect text & voice channels with category & position
+                            let mut sortable: Vec<(i32, i32, i32, DiscordChannel)> = Vec::new();
                             for c in arr {
                                 let ctype = c.get("type").and_then(Value::as_u64).unwrap_or(99);
-                                let kind = match ctype {
-                                    0 | 5 => "text",
-                                    2 | 13 => "voice",
+                                let (kind, kind_rank) = match ctype {
+                                    0 | 5 => ("text", 0),
+                                    2 | 13 => ("voice", 1),
                                     _ => continue,
                                 };
                                 let id = c
@@ -785,14 +815,46 @@ mod ipc_impl {
                                 if id.is_empty() || name.is_empty() {
                                     continue;
                                 }
-                                fresh_channels.push(DiscordChannel {
-                                    id,
-                                    guild_id: gid.clone(),
-                                    name,
-                                    kind: kind.to_string(),
-                                    user_count: None,
-                                });
+                                let position = c
+                                    .get("position")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(0) as i32;
+                                let parent_id = c
+                                    .get("parent_id")
+                                    .and_then(Value::as_str)
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_string);
+                                let (category_name, cat_pos) = parent_id
+                                    .as_ref()
+                                    .and_then(|pid| categories.get(pid))
+                                    .map(|(cname, cpos)| (Some(cname.clone()), *cpos))
+                                    .unwrap_or((None, i32::MIN));
+
+                                sortable.push((
+                                    cat_pos,
+                                    kind_rank,
+                                    position,
+                                    DiscordChannel {
+                                        id,
+                                        guild_id: gid.clone(),
+                                        name,
+                                        kind: kind.to_string(),
+                                        user_count: None,
+                                        parent_id,
+                                        category_name,
+                                        position,
+                                    },
+                                ));
                             }
+
+                            sortable.sort_by(|a, b| {
+                                a.0.cmp(&b.0)
+                                    .then_with(|| a.1.cmp(&b.1))
+                                    .then_with(|| a.2.cmp(&b.2))
+                                    .then_with(|| a.3.name.to_lowercase().cmp(&b.3.name.to_lowercase()))
+                            });
+                            fresh_channels = sortable.into_iter().map(|(_, _, _, ch)| ch).collect();
                         }
                     }
                     self.cached_channels_guild_id = Some(gid);

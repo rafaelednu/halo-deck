@@ -5,6 +5,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-23
+
+### Added
+- **Discord (categorías y orden real de canales):** lectura de categorías de servidor (`type: 4`), `parent_id` y `position` en `src-tauri/src/discord.rs` para agrupar y ordenar los canales de texto y voz exactamente como en Discord Desktop, con encabezados de categoría colapsables en el widget y sin scrollbars horizontales en las columnas laterales.
+
 ## [0.8.3] - 2026-12-23
 
 ### Fixed

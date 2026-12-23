@@ -244,6 +244,9 @@ export interface DiscordChannel {
   name: string;
   kind: 'text' | 'voice';
   userCount?: number;
+  parentId?: string | null;
+  categoryName?: string | null;
+  position?: number;
 }
 
 export interface DiscordVoiceParticipant {

@@ -108,25 +108,25 @@ const MOCK_DISCORD_GUILDS: DiscordGuild[] = [
 
 const MOCK_DISCORD_CHANNELS_BY_GUILD: Record<string, DiscordChannel[]> = {
   'guild-1': [
-    { id: 'ch-1-gen', guildId: 'guild-1', name: 'general', kind: 'text' },
-    { id: 'ch-1-dev', guildId: 'guild-1', name: 'releases', kind: 'text' },
-    { id: 'vc-1-lounge', guildId: 'guild-1', name: 'Lounge', kind: 'voice', userCount: 2 },
+    { id: 'ch-1-gen', guildId: 'guild-1', name: 'general', kind: 'text', parentId: 'cat-1-txt', categoryName: 'Canales de texto', position: 0 },
+    { id: 'ch-1-dev', guildId: 'guild-1', name: 'releases', kind: 'text', parentId: 'cat-1-txt', categoryName: 'Canales de texto', position: 1 },
+    { id: 'vc-1-lounge', guildId: 'guild-1', name: 'Lounge', kind: 'voice', userCount: 2, parentId: 'cat-1-vc', categoryName: 'Salas de voz', position: 0 },
   ],
   'guild-2': [
-    { id: 'ch-2-gen', guildId: 'guild-2', name: 'general', kind: 'text' },
-    { id: 'ch-2-clips', guildId: 'guild-2', name: 'clips', kind: 'text' },
-    { id: 'ch-2-news', guildId: 'guild-2', name: 'anuncios', kind: 'text' },
-    { id: 'vc-2-gaming', guildId: 'guild-2', name: 'Sala Gaming', kind: 'voice', userCount: 4 },
-    { id: 'vc-2-chill', guildId: 'guild-2', name: 'Chill & Música', kind: 'voice', userCount: 1 },
+    { id: 'ch-2-gen', guildId: 'guild-2', name: 'general', kind: 'text', parentId: 'cat-2-txt', categoryName: 'Canales de texto', position: 0 },
+    { id: 'ch-2-clips', guildId: 'guild-2', name: 'clips', kind: 'text', parentId: 'cat-2-txt', categoryName: 'Canales de texto', position: 1 },
+    { id: 'ch-2-news', guildId: 'guild-2', name: 'anuncios', kind: 'text', parentId: 'cat-2-txt', categoryName: 'Canales de texto', position: 2 },
+    { id: 'vc-2-gaming', guildId: 'guild-2', name: 'Sala Gaming', kind: 'voice', userCount: 4, parentId: 'cat-2-games', categoryName: 'Juegos', position: 0 },
+    { id: 'vc-2-chill', guildId: 'guild-2', name: 'Chill & Música', kind: 'voice', userCount: 1, parentId: 'cat-2-games', categoryName: 'Juegos', position: 1 },
   ],
   'guild-3': [
-    { id: 'ch-3-gen', guildId: 'guild-3', name: 'proxmox', kind: 'text' },
-    { id: 'ch-3-docker', guildId: 'guild-3', name: 'docker-logs', kind: 'text' },
-    { id: 'vc-3-ops', guildId: 'guild-3', name: 'War Room', kind: 'voice', userCount: 2 },
+    { id: 'ch-3-gen', guildId: 'guild-3', name: 'proxmox', kind: 'text', parentId: 'cat-3-ops', categoryName: 'Infraestructura', position: 0 },
+    { id: 'ch-3-docker', guildId: 'guild-3', name: 'docker-logs', kind: 'text', parentId: 'cat-3-ops', categoryName: 'Infraestructura', position: 1 },
+    { id: 'vc-3-ops', guildId: 'guild-3', name: 'War Room', kind: 'voice', userCount: 2, parentId: 'cat-3-ops', categoryName: 'Infraestructura', position: 2 },
   ],
   'guild-4': [
-    { id: 'ch-4-gen', guildId: 'guild-4', name: 'chat-stream', kind: 'text' },
-    { id: 'vc-4-live', guildId: 'guild-4', name: 'Cabina Live', kind: 'voice', userCount: 3 },
+    { id: 'ch-4-gen', guildId: 'guild-4', name: 'chat-stream', kind: 'text', parentId: 'cat-4-live', categoryName: 'Stream', position: 0 },
+    { id: 'vc-4-live', guildId: 'guild-4', name: 'Cabina Live', kind: 'voice', userCount: 3, parentId: 'cat-4-live', categoryName: 'Stream', position: 1 },
   ],
 };
 

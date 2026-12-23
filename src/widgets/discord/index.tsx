@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Hash,
   HeadphoneOff,
@@ -131,6 +133,7 @@ function DiscordWidget({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState(false);
   const [failedGuildIcons, setFailedGuildIcons] = useState<Record<string, boolean>>({});
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [authFeedback, setAuthFeedback] = useState<{
     kind: 'info' | 'success' | 'error';
     text: string;
@@ -249,6 +252,27 @@ function DiscordWidget({
     () => (discord?.channels ?? []).filter((c) => c.kind === 'voice'),
     [discord?.channels]
   );
+
+  const channelSections = useMemo(() => {
+    const all = discord?.channels ?? [];
+    const hasCategories = all.some((c) => Boolean(c.categoryName));
+    if (!hasCategories) {
+      return null;
+    }
+    const groups: { key: string; name: string | null; channels: typeof all }[] = [];
+    const byKey = new Map<string, { key: string; name: string | null; channels: typeof all }>();
+    for (const ch of all) {
+      const key = ch.parentId || '__uncategorized__';
+      let group = byKey.get(key);
+      if (!group) {
+        group = { key, name: ch.categoryName ?? null, channels: [] };
+        byKey.set(key, group);
+        groups.push(group);
+      }
+      group.channels.push(ch);
+    }
+    return groups;
+  }, [discord?.channels]);
 
   const activeTextChannelId =
     selectedTextChannelId && textChannels.some((c) => c.id === selectedTextChannelId)
@@ -509,8 +533,8 @@ function DiscordWidget({
             {/* Vertical Server Icons Strip */}
             {showServersSidebar ? (
               <div
-                className={`flex shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r py-2 ${
-                  compact ? 'w-9 px-1' : 'w-11 px-1'
+                className={`flex shrink-0 flex-col items-center gap-1.5 overflow-y-auto overflow-x-hidden border-r py-2 ${
+                  compact ? 'w-10 px-1' : 'w-12 px-1'
                 }`}
                 style={{ borderColor: subtleBorder }}
               >
@@ -571,112 +595,237 @@ function DiscordWidget({
             {/* Compact Channels List */}
             {showChannelsList ? (
               <div
-                className={`flex min-h-0 flex-col gap-1.5 overflow-y-auto py-2 ${
-                  compact ? 'w-28 px-1.5' : 'w-32 px-2'
+                className={`flex min-h-0 flex-col gap-1.5 overflow-y-auto overflow-x-hidden py-2 ${
+                  compact ? 'w-32 px-1.5' : 'w-36 px-2'
                 }`}
               >
-                {/* Text channels */}
-                <div className="space-y-0.5">
-                  {textChannels.map((ch) => {
-                    const isSelected = ch.id === activeTextChannelId;
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => setSelectedTextChannelId(ch.id)}
-                        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[0.8em] transition hover:bg-white/[0.06]"
-                        style={{
-                          backgroundColor: isSelected
-                            ? 'rgba(255, 255, 255, 0.08)'
-                            : 'transparent',
-                          color: isSelected
-                            ? resolvedTheme.textColor
-                            : resolvedTheme.mutedColor,
-                          fontWeight: isSelected ? 600 : 400,
-                        }}
-                      >
-                        <Hash className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                        <span className="truncate">{ch.name}</span>
-                      </button>
+                {channelSections ? (
+                  channelSections.map((section) => {
+                    const collapseKey = `${discord?.selectedGuildId ?? 'g'}:${section.key}`;
+                    const hasActiveVoice = section.channels.some(
+                      (c) => c.kind === 'voice' && c.id === discord?.activeVoiceChannelId
                     );
-                  })}
-                </div>
+                    const isCollapsed = Boolean(collapsedCategories[collapseKey]) && !hasActiveVoice;
 
-                {/* Voice channels */}
-                <div className="space-y-1 pt-1">
-                  <div
-                    className="px-1 text-[0.64em] font-semibold uppercase tracking-wider"
-                    style={{ color: resolvedTheme.mutedColor }}
-                  >
-                    CANALES DE VOZ
-                  </div>
-                  {voiceChannels.length === 0 ? (
-                    <div
-                      className="px-1 text-[0.72em] opacity-60"
-                      style={{ color: resolvedTheme.mutedColor }}
-                    >
-                      Sin canales de voz
-                    </div>
-                  ) : (
-                    voiceChannels.map((vc) => {
-                      const isActiveVc = discord?.activeVoiceChannelId === vc.id;
-                      const count = isActiveVc
-                        ? participants.length
-                        : vc.userCount ?? 0;
-                      return (
-                        <button
-                          key={vc.id}
-                          type="button"
-                          disabled={busyAction !== null}
-                          onClick={() =>
-                            void handleSelectVoiceChannel(isActiveVc ? null : vc.id)
-                          }
-                          className="flex w-full flex-col rounded-xl border px-2 py-1.5 text-left transition hover:bg-white/[0.08]"
-                          style={{
-                            backgroundColor: isActiveVc
-                              ? hexToRgba(accent, 0.14)
-                              : 'rgba(255, 255, 255, 0.025)',
-                            borderColor: isActiveVc
-                              ? hexToRgba(accent, 0.35)
-                              : 'transparent',
-                          }}
-                          title={
-                            isActiveVc
-                              ? 'Clic para desconectar del canal'
-                              : `Conectar a ${vc.name}`
-                          }
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <Volume2
-                              className="h-3.5 w-3.5 shrink-0"
-                              style={{
-                                color: isActiveVc ? accent : resolvedTheme.mutedColor,
-                              }}
-                            />
-                            <span
-                              className="truncate text-[0.8em] font-semibold"
-                              style={{
-                                color: isActiveVc ? accent : resolvedTheme.textColor,
-                              }}
-                            >
-                              {vc.name}
-                            </span>
-                          </div>
-                          <span
-                            className="mt-0.5 pl-5 text-[0.68em] tabular-nums"
+                    return (
+                      <div key={section.key} className="space-y-1">
+                        {section.name ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedCategories((prev) => ({
+                                ...prev,
+                                [collapseKey]: !prev[collapseKey],
+                              }))
+                            }
+                            className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[0.65em] font-semibold uppercase tracking-wider transition hover:bg-white/[0.05]"
                             style={{ color: resolvedTheme.mutedColor }}
+                            title={section.name}
                           >
-                            {isActiveVc
-                              ? `En llamada · ${count} ${count === 1 ? 'persona' : 'personas'}`
-                              : count > 0
-                              ? `${count} ${count === 1 ? 'conectado' : 'conectados'}`
-                              : 'Disponible'}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
+                            {isCollapsed ? (
+                              <ChevronRight className="h-3 w-3 shrink-0 opacity-75" />
+                            ) : (
+                              <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
+                            )}
+                            <span className="truncate">{section.name}</span>
+                          </button>
+                        ) : null}
+
+                        {!isCollapsed ? (
+                          <div className="space-y-0.5">
+                            {section.channels.map((ch) => {
+                              if (ch.kind === 'text') {
+                                const isSelected = ch.id === activeTextChannelId;
+                                return (
+                                  <button
+                                    key={ch.id}
+                                    type="button"
+                                    onClick={() => setSelectedTextChannelId(ch.id)}
+                                    className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[0.78em] transition hover:bg-white/[0.06]"
+                                    style={{
+                                      backgroundColor: isSelected
+                                        ? 'rgba(255, 255, 255, 0.08)'
+                                        : 'transparent',
+                                      color: isSelected
+                                        ? resolvedTheme.textColor
+                                        : resolvedTheme.mutedColor,
+                                      fontWeight: isSelected ? 600 : 400,
+                                    }}
+                                    title={`#${ch.name}`}
+                                  >
+                                    <Hash className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                                    <span className="truncate">{ch.name}</span>
+                                  </button>
+                                );
+                              }
+
+                              const isActiveVc = discord?.activeVoiceChannelId === ch.id;
+                              const count = isActiveVc
+                                ? participants.length
+                                : ch.userCount ?? 0;
+                              return (
+                                <button
+                                  key={ch.id}
+                                  type="button"
+                                  disabled={busyAction !== null}
+                                  onClick={() =>
+                                    void handleSelectVoiceChannel(isActiveVc ? null : ch.id)
+                                  }
+                                  className="flex w-full flex-col rounded-xl border px-2 py-1.5 text-left transition hover:bg-white/[0.08]"
+                                  style={{
+                                    backgroundColor: isActiveVc
+                                      ? hexToRgba(accent, 0.14)
+                                      : 'rgba(255, 255, 255, 0.025)',
+                                    borderColor: isActiveVc
+                                      ? hexToRgba(accent, 0.35)
+                                      : 'transparent',
+                                  }}
+                                  title={
+                                    isActiveVc
+                                      ? 'Clic para desconectar del canal'
+                                      : `Conectar a ${ch.name}`
+                                  }
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    <Volume2
+                                      className="h-3.5 w-3.5 shrink-0"
+                                      style={{
+                                        color: isActiveVc ? accent : resolvedTheme.mutedColor,
+                                      }}
+                                    />
+                                    <span
+                                      className="truncate text-[0.78em] font-semibold"
+                                      style={{
+                                        color: isActiveVc ? accent : resolvedTheme.textColor,
+                                      }}
+                                    >
+                                      {ch.name}
+                                    </span>
+                                  </div>
+                                  <span
+                                    className="mt-0.5 pl-5 text-[0.66em] tabular-nums"
+                                    style={{ color: resolvedTheme.mutedColor }}
+                                  >
+                                    {isActiveVc
+                                      ? `En llamada · ${count} ${count === 1 ? 'persona' : 'personas'}`
+                                      : count > 0
+                                      ? `${count} ${count === 1 ? 'conectado' : 'conectados'}`
+                                      : 'Disponible'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <>
+                    {/* Text channels */}
+                    <div className="space-y-0.5">
+                      {textChannels.map((ch) => {
+                        const isSelected = ch.id === activeTextChannelId;
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => setSelectedTextChannelId(ch.id)}
+                            className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[0.8em] transition hover:bg-white/[0.06]"
+                            style={{
+                              backgroundColor: isSelected
+                                ? 'rgba(255, 255, 255, 0.08)'
+                                : 'transparent',
+                              color: isSelected
+                                ? resolvedTheme.textColor
+                                : resolvedTheme.mutedColor,
+                              fontWeight: isSelected ? 600 : 400,
+                            }}
+                          >
+                            <Hash className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                            <span className="truncate">{ch.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Voice channels */}
+                    <div className="space-y-1 pt-1">
+                      <div
+                        className="px-1 text-[0.64em] font-semibold uppercase tracking-wider"
+                        style={{ color: resolvedTheme.mutedColor }}
+                      >
+                        CANALES DE VOZ
+                      </div>
+                      {voiceChannels.length === 0 ? (
+                        <div
+                          className="px-1 text-[0.72em] opacity-60"
+                          style={{ color: resolvedTheme.mutedColor }}
+                        >
+                          Sin canales de voz
+                        </div>
+                      ) : (
+                        voiceChannels.map((vc) => {
+                          const isActiveVc = discord?.activeVoiceChannelId === vc.id;
+                          const count = isActiveVc
+                            ? participants.length
+                            : vc.userCount ?? 0;
+                          return (
+                            <button
+                              key={vc.id}
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() =>
+                                void handleSelectVoiceChannel(isActiveVc ? null : vc.id)
+                              }
+                              className="flex w-full flex-col rounded-xl border px-2 py-1.5 text-left transition hover:bg-white/[0.08]"
+                              style={{
+                                backgroundColor: isActiveVc
+                                  ? hexToRgba(accent, 0.14)
+                                  : 'rgba(255, 255, 255, 0.025)',
+                                borderColor: isActiveVc
+                                  ? hexToRgba(accent, 0.35)
+                                  : 'transparent',
+                              }}
+                              title={
+                                isActiveVc
+                                  ? 'Clic para desconectar del canal'
+                                  : `Conectar a ${vc.name}`
+                              }
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <Volume2
+                                  className="h-3.5 w-3.5 shrink-0"
+                                  style={{
+                                    color: isActiveVc ? accent : resolvedTheme.mutedColor,
+                                  }}
+                                />
+                                <span
+                                  className="truncate text-[0.8em] font-semibold"
+                                  style={{
+                                    color: isActiveVc ? accent : resolvedTheme.textColor,
+                                  }}
+                                >
+                                  {vc.name}
+                                </span>
+                              </div>
+                              <span
+                                className="mt-0.5 pl-5 text-[0.68em] tabular-nums"
+                                style={{ color: resolvedTheme.mutedColor }}
+                              >
+                                {isActiveVc
+                                  ? `En llamada · ${count} ${count === 1 ? 'persona' : 'personas'}`
+                                  : count > 0
+                                  ? `${count} ${count === 1 ? 'conectado' : 'conectados'}`
+                                  : 'Disponible'}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             ) : null}
           </div>
