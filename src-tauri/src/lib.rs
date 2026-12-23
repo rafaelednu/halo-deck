@@ -1,6 +1,7 @@
 mod audio;
 mod desktop_pin;
 mod discord;
+mod lol;
 mod media;
 mod metrics;
 
@@ -478,6 +479,7 @@ pub fn run() {
             discord::discord_set_user_volume,
             discord::discord_set_user_mute,
             discord::discord_disconnect_ipc,
+            lol::lol_live_game_data,
             list_monitors,
             move_dashboard_to_monitor,
             open_studio_window,

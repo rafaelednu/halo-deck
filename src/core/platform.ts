@@ -1016,11 +1016,10 @@ export const platform = {
       mockScenario: LolMockScenario = 'healing'
     ): Promise<LolLiveGameData> {
       if (isTauri) {
-        const res = await platform.httpFetch(endpoint, { method: 'GET' });
-        if (!res.ok) {
-          throw new Error(`Live Client API HTTP ${res.status}`);
-        }
-        return (await res.json()) as LolLiveGameData;
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<LolLiveGameData>('lol_live_game_data', {
+          endpoint: endpoint || null,
+        });
       }
       return buildMockLolGameData(mockScenario);
     },

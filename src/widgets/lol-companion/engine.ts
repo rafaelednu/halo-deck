@@ -505,7 +505,32 @@ export function getDdragonItemIcon(itemId: number, version: string): string {
   return `https://ddragon.leagueoflegends.com/cdn/${version}/img/item/${itemId}.png`;
 }
 
+const DDRAGON_CHAMPION_ALIASES: Record<string, string> = {
+  khazix: 'Khazix',
+  kaisa: 'Kaisa',
+  reksai: 'RekSai',
+  belveth: 'Belveth',
+  chogath: 'Chogath',
+  kogmaw: 'KogMaw',
+  velkoz: 'Velkoz',
+  wukong: 'MonkeyKing',
+  leblanc: 'Leblanc',
+  drmundo: 'DrMundo',
+  leesin: 'LeeSin',
+  masteryi: 'MasterYi',
+  missfortune: 'MissFortune',
+  twistedfate: 'TwistedFate',
+  xinzhao: 'XinZhao',
+  aurelionsol: 'AurelionSol',
+  tahmkench: 'TahmKench',
+  renataglasc: 'Renata',
+  ksante: 'KSante',
+  nunuwillump: 'Nunu',
+  jarvaniv: 'JarvanIV',
+};
+
 export function getDdragonChampionIcon(championName: string, version: string): string {
   const clean = championName.replace(/[^a-zA-Z0-9]/g, '');
-  return `https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${clean}.png`;
+  const mapped = DDRAGON_CHAMPION_ALIASES[clean.toLowerCase()] ?? clean;
+  return `https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${mapped}.png`;
 }
