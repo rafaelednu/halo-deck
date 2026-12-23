@@ -5,6 +5,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-22
+
+### Fixed
+- **LoL Companion (Live Client Data API):** añadido comando nativo Rust `lol_live_game_data` con el certificado raíz oficial de Riot Games (`src-tauri/src/riotgames.pem`) vía `reqwest::Client::builder().add_root_certificate(...)` restringido a `https://127.0.0.1:2999` / `https://localhost:2999`, permitiendo leer partidas reales de League of Legends manteniendo la verificación TLS estricta activa.
+- Alias de iconos Data Dragon para campeones con apóstrofes o nombres compuestos (`Kha'Zix`, `Kai'Sa`, `Wukong`, `Dr. Mundo`, `K'Sante`, etc.).
+
 ## [0.6.1] - 2026-12-20
 
 ### Added
