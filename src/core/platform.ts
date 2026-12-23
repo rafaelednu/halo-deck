@@ -207,10 +207,14 @@ function cloneMockDiscordState(): DiscordState {
 }
 
 export type LolMockScenario = 'healing' | 'armor' | 'assassin' | 'ap_cc' | 'balanced';
+export type LolMockMode = 'CLASSIC' | 'KIWI' | 'CHERRY' | 'URF';
 
 let mockLolBaseTime = 21 * 60 + 44;
 
-function buildMockLolGameData(scenario: LolMockScenario = 'healing'): LolLiveGameData {
+function buildMockLolGameData(
+  scenario: LolMockScenario = 'healing',
+  mockMode: LolMockMode = 'CLASSIC'
+): LolLiveGameData {
   mockLolBaseTime += 1;
 
   const selfItems = [
@@ -528,9 +532,9 @@ function buildMockLolGameData(scenario: LolMockScenario = 'healing'): LolLiveGam
       ],
     },
     gameData: {
-      gameMode: 'CLASSIC',
+      gameMode: mockMode,
       gameTime: mockLolBaseTime,
-      mapName: 'Map11',
+      mapName: mockMode === 'KIWI' ? 'Map12' : mockMode === 'CHERRY' ? 'Map30' : 'Map11',
     },
   };
 }
@@ -1013,7 +1017,8 @@ export const platform = {
   lol: {
     async getLiveGameData(
       endpoint = 'https://127.0.0.1:2999/liveclientdata/allgamedata',
-      mockScenario: LolMockScenario = 'healing'
+      mockScenario: LolMockScenario = 'healing',
+      mockMode: LolMockMode = 'CLASSIC'
     ): Promise<LolLiveGameData> {
       if (isTauri) {
         const { invoke } = await import('@tauri-apps/api/core');
@@ -1021,7 +1026,7 @@ export const platform = {
           endpoint: endpoint || null,
         });
       }
-      return buildMockLolGameData(mockScenario);
+      return buildMockLolGameData(mockScenario, mockMode);
     },
   },
 

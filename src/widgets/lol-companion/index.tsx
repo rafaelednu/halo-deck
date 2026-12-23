@@ -10,7 +10,12 @@ import {
   Sparkles,
   Swords,
 } from 'lucide-react';
-import { isTauri, platform, type LolMockScenario } from '../../core/platform.ts';
+import {
+  isTauri,
+  platform,
+  type LolMockMode,
+  type LolMockScenario,
+} from '../../core/platform.ts';
 import { hexToRgba } from '../../core/theme.ts';
 import type {
   LolLiveGameData,
@@ -24,6 +29,8 @@ import {
   getDdragonItemIcon,
   parseRulesJson,
   type BuildSlotRecommendation,
+  type EnemyThreatSummary,
+  type EnemyThreatTag,
 } from './engine.ts';
 
 const DEFAULT_ENDPOINT = 'https://127.0.0.1:2999/liveclientdata/allgamedata';
@@ -36,6 +43,109 @@ const SCENARIO_LABELS: { id: LolMockScenario; label: string }[] = [
   { id: 'ap_cc', label: 'AP / CC' },
   { id: 'balanced', label: 'Estándar' },
 ];
+
+const MODE_LABELS: { id: LolMockMode; label: string }[] = [
+  { id: 'CLASSIC', label: 'Grieta' },
+  { id: 'KIWI', label: 'ARAM Caos' },
+  { id: 'CHERRY', label: 'Arena' },
+  { id: 'URF', label: 'URF' },
+];
+
+const THREAT_TAG_STYLES: Record<EnemyThreatTag, { bg: string; color: string }> = {
+  FED: { bg: 'rgba(244, 63, 94, 0.2)', color: '#FDA4AF' },
+  CURA: { bg: 'rgba(52, 211, 153, 0.18)', color: '#6EE7B7' },
+  ARM: { bg: 'rgba(245, 158, 11, 0.18)', color: '#FCD34D' },
+  AP: { bg: 'rgba(167, 139, 250, 0.2)', color: '#DDD6FE' },
+  CC: { bg: 'rgba(56, 189, 248, 0.18)', color: '#7DD3FC' },
+};
+
+function EnemyMiniCard({
+  enemy,
+  ddragonVersion,
+  textColor,
+  mutedColor,
+  subtleBorder,
+}: {
+  enemy: EnemyThreatSummary;
+  ddragonVersion: string;
+  textColor: string;
+  mutedColor: string;
+  subtleBorder: string;
+}) {
+  const [imgErr, setImgErr] = useState(false);
+  const itemsTooltip =
+    enemy.itemNames.length > 0
+      ? `Ítems: ${enemy.itemNames.join(', ')}`
+      : 'Sin ítems completos';
+
+  return (
+    <div
+      className="flex min-w-0 items-center gap-1.5 rounded-lg border px-1.5 py-1"
+      style={{
+        backgroundColor: 'rgba(255, 255, 255, 0.028)',
+        borderColor: enemy.tags.includes('FED')
+          ? 'rgba(244, 63, 94, 0.35)'
+          : subtleBorder,
+      }}
+      title={`${enemy.championName} (${enemy.kills}/${enemy.deaths}/${enemy.assists}) · ${itemsTooltip}`}
+    >
+      <div className="relative h-6 w-6 shrink-0 overflow-hidden rounded-md border border-white/15 bg-slate-900">
+        {!imgErr ? (
+          <img
+            src={getDdragonChampionIcon(enemy.championName, ddragonVersion)}
+            alt={enemy.championName}
+            onError={() => setImgErr(true)}
+            className={`h-full w-full object-cover ${enemy.isDead ? 'grayscale opacity-50' : ''}`}
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-[0.55em] font-bold text-slate-300">
+            {enemy.championName.slice(0, 2).toUpperCase()}
+          </div>
+        )}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-1">
+          <span
+            className="truncate text-[0.68em] font-semibold leading-tight"
+            style={{ color: textColor }}
+          >
+            {enemy.championName}
+          </span>
+          <span
+            className="shrink-0 text-[0.62em] tabular-nums"
+            style={{ color: mutedColor }}
+          >
+            {enemy.kills}/{enemy.deaths}/{enemy.assists}
+          </span>
+        </div>
+
+        <div className="mt-0.5 flex items-center gap-1 overflow-hidden">
+          {enemy.tags.slice(0, 2).map((tag) => (
+            <span
+              key={tag}
+              className="rounded px-1 text-[0.52em] font-bold leading-tight"
+              style={{
+                backgroundColor: THREAT_TAG_STYLES[tag].bg,
+                color: THREAT_TAG_STYLES[tag].color,
+              }}
+            >
+              {tag}
+            </span>
+          ))}
+          {enemy.itemIds.slice(0, 3).map((itemId, idx) => (
+            <img
+              key={`${itemId}-${idx}`}
+              src={getDdragonItemIcon(itemId, ddragonVersion)}
+              alt=""
+              className="h-3 w-3 shrink-0 rounded-[3px] border border-white/10 object-cover"
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function formatGameTimer(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -192,6 +302,7 @@ function LolCompanionWidget({
       ? instance.settings.endpoint.trim()
       : DEFAULT_ENDPOINT;
   const demoMode = instance.settings.demoMode === true || !isTauri;
+  const showEnemyTeam = instance.settings.showEnemyTeam !== false;
   const rawPoll = Number(instance.settings.pollSeconds);
   const pollSeconds = Number.isFinite(rawPoll)
     ? Math.max(2, Math.min(30, Math.round(rawPoll)))
@@ -203,6 +314,7 @@ function LolCompanionWidget({
   );
 
   const [scenario, setScenario] = useState<LolMockScenario>('healing');
+  const [mockMode, setMockMode] = useState<LolMockMode>('KIWI');
   const [gameData, setGameData] = useState<LolLiveGameData | null>(null);
   const [isLive, setIsLive] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -223,7 +335,7 @@ function LolCompanionWidget({
     setLoading(true);
     try {
       const data = demoMode
-        ? await platform.lol.getLiveGameData(endpoint, scenario)
+        ? await platform.lol.getLiveGameData(endpoint, scenario, mockMode)
         : await platform.lol.getLiveGameData(endpoint);
       setGameData(data);
       setIsLive(true);
@@ -234,7 +346,7 @@ function LolCompanionWidget({
     } finally {
       setLoading(false);
     }
-  }, [endpoint, demoMode, scenario]);
+  }, [endpoint, demoMode, scenario, mockMode]);
 
   useEffect(() => {
     const initTimer = window.setTimeout(() => {
@@ -312,6 +424,52 @@ function LolCompanionWidget({
       : '0.0';
 
   const objectives = useMemo(() => {
+    const modeCat = evaluation?.modeInfo.category ?? 'summoners_rift';
+    const hasJungle = evaluation?.modeInfo.hasJungleObjectives ?? true;
+    const goldNow = Math.round(gameData?.activePlayer.currentGold ?? 0);
+
+    if (modeCat === 'aram') {
+      // ARAM Health Relics spawn at 2:00 (120s) and respawn every 90s
+      const relicRemain =
+        gameTime < 120 ? Math.round(120 - gameTime) : Math.round(90 - ((gameTime - 120) % 90));
+      const relicPct =
+        gameTime < 120
+          ? Math.max(8, Math.min(100, Math.round((gameTime / 120) * 100)))
+          : Math.max(8, Math.min(100, Math.round(((90 - relicRemain) / 90) * 100)));
+      return {
+        title: `OBJETIVOS ${evaluation?.modeInfo.label.toUpperCase() || 'ARAM'}`,
+        primaryLabel: 'Reliquias de Vida',
+        primaryTimer: relicRemain <= 1 ? 'Disponibles' : formatGameTimer(relicRemain),
+        primaryPct: relicPct,
+        secondaryLabel: 'Oro para resetear',
+        secondaryValue:
+          goldNow >= 2500 ? `${formatGold(goldNow)} (¡Compra!)` : formatGold(goldNow),
+      };
+    }
+
+    if (modeCat === 'arena') {
+      const roundEst = Math.max(1, Math.floor(gameTime / 75) + 1);
+      return {
+        title: 'ESTADO DE ARENA',
+        primaryLabel: `Ronda estimada #${roundEst}`,
+        primaryTimer: formatGameTimer(gameTime),
+        primaryPct: Math.min(100, Math.round(((gameTime % 75) / 75) * 100)),
+        secondaryLabel: 'Oro disponible',
+        secondaryValue: formatGold(goldNow),
+      };
+    }
+
+    if (!hasJungle) {
+      return {
+        title: `MODO ${evaluation?.modeInfo.label.toUpperCase() || 'ESPECIAL'}`,
+        primaryLabel: 'Tiempo de partida',
+        primaryTimer: formatGameTimer(gameTime),
+        primaryPct: Math.min(100, Math.round(((gameTime % 180) / 180) * 100)),
+        secondaryLabel: 'Oro en bolsa',
+        secondaryValue: formatGold(goldNow),
+      };
+    }
+
     const events = gameData?.events?.Events ?? [];
     const lastDragon = [...events]
       .reverse()
@@ -325,14 +483,16 @@ function LolCompanionWidget({
     const baronRemain = Math.max(0, Math.round(baronNextAt - gameTime));
 
     return {
-      dragonLabel: lastDragon?.DragonType
+      title: 'PRÓXIMOS OBJETIVOS',
+      primaryLabel: lastDragon?.DragonType
         ? `Dragón ${lastDragon.DragonType}`
         : 'Próximo Dragón',
-      dragonTimer: dragonRemain === 0 ? 'Disponible' : formatGameTimer(dragonRemain),
-      dragonPct: Math.max(8, Math.min(100, Math.round((1 - dragonRemain / 300) * 100))),
-      baronTimer: baronRemain === 0 ? 'Activo en mapa' : formatGameTimer(baronRemain),
+      primaryTimer: dragonRemain === 0 ? 'Disponible' : formatGameTimer(dragonRemain),
+      primaryPct: Math.max(8, Math.min(100, Math.round((1 - dragonRemain / 300) * 100))),
+      secondaryLabel: 'Barón Nashor',
+      secondaryValue: baronRemain === 0 ? 'Activo en mapa' : formatGameTimer(baronRemain),
     };
-  }, [gameData, gameTime]);
+  }, [gameData, gameTime, evaluation]);
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col justify-between gap-2 overflow-hidden">
@@ -355,7 +515,19 @@ function LolCompanionWidget({
           <LolEmblemIcon className="h-3.5 w-3.5 shrink-0" />
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isLive && evaluation?.modeInfo ? (
+            <span
+              className="rounded-full border px-2 py-0.5 text-[0.64em] font-semibold uppercase tracking-wider"
+              style={{
+                borderColor: hexToRgba(accent, 0.35),
+                backgroundColor: hexToRgba(accent, 0.12),
+                color: accent,
+              }}
+            >
+              {evaluation.modeInfo.label}
+            </span>
+          ) : null}
           <span
             className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.66em] font-semibold uppercase tracking-wider"
             style={{
@@ -554,6 +726,30 @@ function LolCompanionWidget({
             </div>
           </div>
 
+          {/* Live Enemy Team Roster */}
+          {showEnemyTeam && evaluation.enemyRoster.length > 0 ? (
+            <div className="space-y-1">
+              <div
+                className="text-[0.64em] font-semibold uppercase tracking-wider"
+                style={{ color: resolvedTheme.mutedColor }}
+              >
+                EQUIPO ENEMIGO ({evaluation.enemyRoster.length})
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
+                {evaluation.enemyRoster.slice(0, 5).map((enemy) => (
+                  <EnemyMiniCard
+                    key={`${enemy.championName}-${enemy.summonerName}`}
+                    enemy={enemy}
+                    ddragonVersion={evaluation.ddragonVersion}
+                    textColor={resolvedTheme.textColor}
+                    mutedColor={resolvedTheme.mutedColor}
+                    subtleBorder={subtleBorder}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {/* Matchup Advice + Objectives */}
           {!compact ? (
             <div className="grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-2">
@@ -597,30 +793,32 @@ function LolCompanionWidget({
                   style={{ color: resolvedTheme.mutedColor }}
                 >
                   <Flame className="h-3 w-3 text-amber-400" />
-                  <span>PRÓXIMOS OBJETIVOS</span>
+                  <span>{objectives.title}</span>
                 </div>
                 <div className="space-y-1.5 text-[0.72em] tabular-nums">
                   <div className="flex items-center justify-between gap-2">
                     <span style={{ color: resolvedTheme.textColor }}>
-                      {objectives.dragonLabel}
+                      {objectives.primaryLabel}
                     </span>
                     <span className="font-semibold" style={{ color: accent }}>
-                      {objectives.dragonTimer}
+                      {objectives.primaryTimer}
                     </span>
                   </div>
                   <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
                     <div
                       className="h-full rounded-full"
                       style={{
-                        width: `${objectives.dragonPct}%`,
+                        width: `${objectives.primaryPct}%`,
                         backgroundColor: '#34D399',
                       }}
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span style={{ color: resolvedTheme.textColor }}>Barón Nashor</span>
+                    <span style={{ color: resolvedTheme.textColor }}>
+                      {objectives.secondaryLabel}
+                    </span>
                     <span style={{ color: resolvedTheme.mutedColor }}>
-                      {objectives.baronTimer}
+                      {objectives.secondaryValue}
                     </span>
                   </div>
                 </div>
@@ -652,9 +850,31 @@ function LolCompanionWidget({
           </button>
         </div>
 
-        {/* Interactive scenario switcher in preview/demo mode to test dynamic situational swaps */}
+        {/* Interactive mode + scenario switcher in preview/demo mode */}
         {demoMode ? (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {MODE_LABELS.map((md) => {
+              const active = mockMode === md.id;
+              return (
+                <button
+                  key={md.id}
+                  type="button"
+                  onClick={() => setMockMode(md.id)}
+                  className="rounded-md border px-1.5 py-0.5 text-[0.85em] font-semibold transition"
+                  style={{
+                    borderColor: active ? hexToRgba('#34D399', 0.45) : 'transparent',
+                    backgroundColor: active
+                      ? 'rgba(52, 211, 153, 0.16)'
+                      : 'rgba(255, 255, 255, 0.04)',
+                    color: active ? '#34D399' : resolvedTheme.mutedColor,
+                  }}
+                  title={`Simular modo de juego: ${md.label}`}
+                >
+                  {md.label}
+                </button>
+              );
+            })}
+            <span className="mx-0.5 opacity-30">|</span>
             {SCENARIO_LABELS.map((sc) => {
               const active = scenario === sc.id;
               return (
@@ -662,7 +882,7 @@ function LolCompanionWidget({
                   key={sc.id}
                   type="button"
                   onClick={() => setScenario(sc.id)}
-                  className="rounded-md px-1.5 py-0.5 text-[0.9em] font-medium transition"
+                  className="rounded-md px-1.5 py-0.5 text-[0.85em] font-medium transition"
                   style={{
                     backgroundColor: active
                       ? hexToRgba(accent, 0.22)
@@ -735,7 +955,15 @@ const lolCompanionDefinition: WidgetDefinition = {
       type: 'boolean',
       defaultValue: false,
       description:
-        'Permite probar los escenarios dinámicos (Curación, Armadura, Asesino, AP/CC) sin partida activa.',
+        'Permite probar modos (Grieta, ARAM Caos, Arena, URF) y escenarios dinámicos sin partida activa.',
+    },
+    {
+      key: 'showEnemyTeam',
+      label: 'Mostrar equipo enemigo en vivo',
+      type: 'boolean',
+      defaultValue: true,
+      description:
+        'Muestra los campeones enemigos, su KDA, ítems y etiquetas de amenaza (FED, CURA, ARM, AP, CC).',
     },
     {
       key: 'pollSeconds',

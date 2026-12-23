@@ -2,6 +2,123 @@ import type { LolLiveGameData, LolPlayer } from '../../core/types.ts';
 import defaultRulesData from './rules.json';
 
 export type DamageRole = 'AD' | 'AP' | 'TANK';
+export type LolModeCategory = 'summoners_rift' | 'aram' | 'arena' | 'rotating';
+export type EnemyThreatTag = 'FED' | 'CURA' | 'ARM' | 'AP' | 'CC';
+
+export interface LolModeInfo {
+  rawMode: string;
+  category: LolModeCategory;
+  label: string;
+  allowsGuardianAngel: boolean;
+  hasJungleObjectives: boolean;
+}
+
+export interface EnemyThreatSummary {
+  championName: string;
+  summonerName: string;
+  level: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  isDead: boolean;
+  itemIds: number[];
+  itemNames: string[];
+  tags: EnemyThreatTag[];
+}
+
+export function detectGameMode(gameMode?: string, mapName?: string): LolModeInfo {
+  const mode = (gameMode || 'CLASSIC').toUpperCase().trim();
+  const map = (mapName || '').toUpperCase().trim();
+
+  if (mode === 'KIWI') {
+    return {
+      rawMode: mode,
+      category: 'aram',
+      label: 'ARAM Caos',
+      allowsGuardianAngel: false,
+      hasJungleObjectives: false,
+    };
+  }
+  if (mode === 'ARAM' || map === 'MAP12') {
+    return {
+      rawMode: mode,
+      category: 'aram',
+      label: 'ARAM',
+      allowsGuardianAngel: false,
+      hasJungleObjectives: false,
+    };
+  }
+  if (mode === 'CHERRY' || mode === 'ARENA' || map === 'MAP30') {
+    return {
+      rawMode: mode,
+      category: 'arena',
+      label: 'Arena',
+      allowsGuardianAngel: false,
+      hasJungleObjectives: false,
+    };
+  }
+  if (mode === 'URF' || mode === 'ARURF') {
+    return {
+      rawMode: mode,
+      category: 'rotating',
+      label: mode,
+      allowsGuardianAngel: true,
+      hasJungleObjectives: map === 'MAP11' || map === '',
+    };
+  }
+  if (mode === 'ONEFORALL') {
+    return {
+      rawMode: mode,
+      category: 'rotating',
+      label: 'Uno para Todos',
+      allowsGuardianAngel: true,
+      hasJungleObjectives: true,
+    };
+  }
+  if (mode === 'NEXUSBLITZ' || map === 'MAP21') {
+    return {
+      rawMode: mode,
+      category: 'rotating',
+      label: 'Frenesí Nexo',
+      allowsGuardianAngel: true,
+      hasJungleObjectives: false,
+    };
+  }
+  if (mode === 'SWIFTPLAY') {
+    return {
+      rawMode: mode,
+      category: 'summoners_rift',
+      label: 'Partida Rápida',
+      allowsGuardianAngel: true,
+      hasJungleObjectives: true,
+    };
+  }
+  if (mode === 'ULTBOOK') {
+    return {
+      rawMode: mode,
+      category: 'summoners_rift',
+      label: 'Libro Hechizos',
+      allowsGuardianAngel: true,
+      hasJungleObjectives: true,
+    };
+  }
+  if (mode === 'CLASSIC' || mode === 'PRACTICETOOL' || map === 'MAP11') {
+    return {
+      rawMode: mode,
+      category: 'summoners_rift',
+      label: 'Grieta',
+      allowsGuardianAngel: true,
+      hasJungleObjectives: true,
+    };
+  }
+  return {
+    rawMode: mode,
+    category: 'rotating',
+    label: mode || 'Especial',
+    allowsGuardianAngel: map === 'MAP11',
+    hasJungleObjectives: map === 'MAP11',
+  };
+}
 
 export interface RuleItemSpec {
   id: number;
@@ -54,10 +171,12 @@ export interface BuildSlotRecommendation {
 export interface BuildEvaluationResult {
   role: DamageRole;
   roleLabel: string;
+  modeInfo: LolModeInfo;
   slots: BuildSlotRecommendation[];
   nextTarget: { item: RuleItemSpec; goldNeeded: number; progressPct: number } | null;
   tips: string[];
   matchupTitle: string;
+  enemyRoster: EnemyThreatSummary[];
   ddragonVersion: string;
 }
 
@@ -193,11 +312,36 @@ const ROLE_DEFAULT_BUILDS: Record<DamageRole, BaseBuildTemplate> = {
   },
 };
 
-function getBaseBuild(championName: string, role: DamageRole): BaseBuildTemplate {
-  if (normChamp(championName) === 'ezreal') {
-    return EZREAL_BUILD;
+const ARAM_STARTERS: Record<DamageRole, RuleItemSpec> = {
+  AD: { id: 3184, name: 'Martillo de Guardián', price: 950 },
+  AP: { id: 3112, name: 'Orbe de Guardián', price: 950 },
+  TANK: { id: 2051, name: 'Cuerno de Guardián', price: 950 },
+};
+
+const ARAM_ANTI_ASSASSIN_AD: RuleItemSpec = {
+  id: 6333,
+  name: 'Baile de la Muerte',
+  price: 3300,
+};
+
+function getBaseBuild(
+  championName: string,
+  role: DamageRole,
+  modeInfo: LolModeInfo
+): BaseBuildTemplate {
+  const base =
+    normChamp(championName) === 'ezreal' ? EZREAL_BUILD : ROLE_DEFAULT_BUILDS[role];
+  if (modeInfo.category === 'aram' || modeInfo.category === 'arena') {
+    return {
+      ...base,
+      starter: ARAM_STARTERS[role],
+      defaultSit2:
+        !modeInfo.allowsGuardianAngel && base.defaultSit2.id === 3026
+          ? ARAM_ANTI_ASSASSIN_AD
+          : base.defaultSit2,
+    };
   }
-  return ROLE_DEFAULT_BUILDS[role];
+  return base;
 }
 
 function isFed(player: LolPlayer, rules: SituationalRulesConfig): boolean {
@@ -230,42 +374,54 @@ export function evaluateSituationalBuild(
     ? data.allPlayers.filter((p) => p.team !== selfPlayer.team)
     : [];
 
+  const modeInfo = detectGameMode(data.gameData?.gameMode, data.gameData?.mapName);
   const { role, label: roleLabel } = selfPlayer
     ? inferRole(selfPlayer, rules)
     : { role: 'AD' as DamageRole, label: 'AD Carry' };
 
-  const base = getBaseBuild(selfPlayer?.championName ?? 'Ezreal', role);
+  const base = getBaseBuild(selfPlayer?.championName ?? 'Ezreal', role, modeInfo);
   const ownedIds = new Set((selfPlayer?.items ?? []).map((it) => it.itemID));
 
-  // Analyze enemy threats
+  // Analyze enemy threats & build enemy roster summary
   const healingChamps: string[] = [];
   const healingItemOwners: string[] = [];
   const armorEnemies: string[] = [];
   const apEnemies: LolPlayer[] = [];
   const ccEnemies: string[] = [];
   const fedAssassins: LolPlayer[] = [];
+  const enemyRoster: EnemyThreatSummary[] = [];
 
   for (const enemy of enemies) {
     const enemyItemIds = new Set(enemy.items.map((i) => i.itemID));
+    const tags: EnemyThreatTag[] = [];
+
+    if (isFed(enemy, rules)) {
+      tags.push('FED');
+    }
 
     if (champInList(enemy.championName, rules.champions.healing)) {
       healingChamps.push(enemy.championName);
+      tags.push('CURA');
     } else if (rules.triggerItems.healing.some((id) => enemyItemIds.has(id))) {
       healingItemOwners.push(enemy.championName);
+      tags.push('CURA');
     }
 
     const hasArmorItem = rules.triggerItems.armor.some((id) => enemyItemIds.has(id));
     const isArmorTank = champInList(enemy.championName, rules.champions.armorTanks);
     if (hasArmorItem || isArmorTank) {
       armorEnemies.push(enemy.championName);
+      tags.push('ARM');
     }
 
     if (champInList(enemy.championName, rules.champions.apThreats)) {
       apEnemies.push(enemy);
+      tags.push('AP');
     }
 
     if (champInList(enemy.championName, rules.champions.highCc)) {
       ccEnemies.push(enemy.championName);
+      tags.push('CC');
     }
 
     if (
@@ -274,6 +430,23 @@ export function evaluateSituationalBuild(
     ) {
       fedAssassins.push(enemy);
     }
+
+    enemyRoster.push({
+      championName: enemy.championName,
+      summonerName: enemy.summonerName,
+      level: enemy.level,
+      kills: enemy.scores.kills,
+      deaths: enemy.scores.deaths,
+      assists: enemy.scores.assists,
+      isDead: enemy.isDead,
+      itemIds: enemy.items
+        .filter((it) => it.itemID > 0 && it.slot < 6)
+        .map((it) => it.itemID),
+      itemNames: enemy.items
+        .filter((it) => it.itemID > 0 && it.slot < 6)
+        .map((it) => it.displayName),
+      tags,
+    });
   }
 
   const fedMages = apEnemies.filter((e) => isFed(e, rules));
@@ -308,18 +481,22 @@ export function evaluateSituationalBuild(
     });
   }
 
-  // 3. Fed enemy assassins -> GA / Zhonya
+  // 3. Fed enemy assassins -> GA / Death's Dance (in ARAM/Arena) / Zhonya
   if (fedAssassins.length > 0) {
     const topAssassin = [...fedAssassins].sort(
       (a, b) => b.scores.kills - a.scores.kills
     )[0];
+    let antiAssassinItem = rules.recommendations.antiAssassin[role];
+    if (!modeInfo.allowsGuardianAngel && antiAssassinItem.id === 3026) {
+      antiAssassinItem = ARAM_ANTI_ASSASSIN_AD;
+    }
     candidates.push({
       priority: 92,
       ruleId: 'antiAssassin',
-      item: rules.recommendations.antiAssassin[role],
+      item: antiAssassinItem,
       reason: `Asesino fed (${topAssassin.championName})`,
       detail: `${topAssassin.championName} va ${topAssassin.scores.kills}/${topAssassin.scores.deaths}/${topAssassin.scores.assists}.`,
-      tip: `Cuidado con ${topAssassin.championName} (${topAssassin.scores.kills}/${topAssassin.scores.deaths}): prioriza ${rules.recommendations.antiAssassin[role].name}.`,
+      tip: `Cuidado con ${topAssassin.championName} (${topAssassin.scores.kills}/${topAssassin.scores.deaths}): prioriza ${antiAssassinItem.name}.`,
     });
   }
 
@@ -472,31 +649,50 @@ export function evaluateSituationalBuild(
     };
   }
 
-  // Lane matchup title
+  // Matchup title adapted to game mode
   const botEnemies = enemies.filter(
     (e) => e.position === 'BOTTOM' || e.position === 'UTILITY'
   );
-  const keyEnemies = (botEnemies.length > 0 ? botEnemies : enemies).slice(0, 2);
+  const keyEnemies =
+    modeInfo.category === 'summoners_rift' && botEnemies.length > 0
+      ? botEnemies.slice(0, 2)
+      : enemies.slice(0, 3);
   const matchupTitle =
-    keyEnemies.length > 0
+    modeInfo.category === 'aram'
+      ? `CONSEJOS ${modeInfo.label.toUpperCase()} (5V5)`
+      : modeInfo.category === 'arena'
+      ? 'CONSEJOS ARENA'
+      : keyEnemies.length > 0
       ? `CONSEJOS VS ${keyEnemies.map((e) => e.championName.toUpperCase()).join(' / ')}`
-      : 'CONSEJOS DE PARTIDA';
+      : `CONSEJOS (${modeInfo.label.toUpperCase()})`;
 
   const tips: string[] = [];
   for (const c of candidates.slice(0, 3)) {
     tips.push(c.tip);
   }
   if (tips.length < 2) {
-    tips.push('Mantén control de visión en río antes de rotar a Dragón o Barón.');
+    if (modeInfo.category === 'aram') {
+      tips.push(
+        data.activePlayer.currentGold >= 2600
+          ? `Tienes ${Math.round(data.activePlayer.currentGold)}g acumulados: busca un buen reset para comprar.`
+          : 'Controla las Reliquias de vida y evita peleas desiguales en puente.'
+      );
+    } else if (modeInfo.category === 'arena') {
+      tips.push('Prioriza aumentos/ítems defensivos contra el dúo con mayor racha.');
+    } else {
+      tips.push('Mantén control de visión en río antes de rotar a Dragón o Barón.');
+    }
   }
 
   return {
     role,
     roleLabel,
+    modeInfo,
     slots,
     nextTarget,
     tips: tips.slice(0, 3),
     matchupTitle,
+    enemyRoster,
     ddragonVersion: rules.ddragonVersion || '14.24.1',
   };
 }
