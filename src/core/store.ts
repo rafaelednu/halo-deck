@@ -260,6 +260,10 @@ function createSeedWidgets(monitorId: string): WidgetInstance[] {
 const AUTO_MIGRATE_WIDGET_IDS = ['discord', 'lol-companion', 'photo-frame', 'web-embed'] as const;
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+const secretPersistQueue = new Map<
+  string,
+  { timer: ReturnType<typeof setTimeout>; resolve: () => void }
+>();
 
 function schedulePersist(getState: () => HaloStoreState) {
   if (persistTimer) clearTimeout(persistTimer);
@@ -1049,8 +1053,8 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
   },
 
   async setSecretValue(instanceId, fieldKey, value) {
-    await platform.secrets.set(instanceId, fieldKey, value);
     const fullKey = makeSecretKey(instanceId, fieldKey);
+    // Update cache synchronously so controlled password/text inputs never drop keystrokes
     set((state) => {
       const next = { ...state.secretsCache };
       if (value === '') {
@@ -1060,7 +1064,29 @@ export const useHaloStore = create<HaloStoreState>()((set, get) => ({
       }
       return { secretsCache: next };
     });
-    await platform.events.emitStateUpdated();
+
+    const pending = secretPersistQueue.get(fullKey);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pending.resolve();
+      secretPersistQueue.delete(fullKey);
+    }
+
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(async () => {
+        secretPersistQueue.delete(fullKey);
+        try {
+          const latestValue = get().secretsCache[fullKey] ?? '';
+          await platform.secrets.set(instanceId, fieldKey, latestValue);
+          await platform.events.emitStateUpdated();
+        } catch (err) {
+          console.warn('[Halo Deck] setSecretValue persist warning:', err);
+        } finally {
+          resolve();
+        }
+      }, 150);
+      secretPersistQueue.set(fullKey, { timer, resolve });
+    });
   },
 
   getSecretValue(instanceId, fieldKey) {

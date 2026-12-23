@@ -145,12 +145,12 @@ function DiscordWidget({
           return;
         }
 
-        if (!clientId) {
+        if (!clientId || clientId.length < 10) {
           setDiscord({
             connected: false,
             connecting: false,
             latencyMs: null,
-            error: 'Configura tu Client ID y Access Token OAuth2 en Widget Studio.',
+            error: 'Configura tu Client ID y Client Secret en Widget Studio y pulsa Autorizar.',
             guilds: [],
             selectedGuildId: null,
             channels: [],
@@ -203,7 +203,7 @@ function DiscordWidget({
     };
     const initTimer = window.setTimeout(() => {
       void run(true);
-    }, 0);
+    }, isTauri ? 500 : 0);
     const intervalId = window.setInterval(() => {
       if (draggingRef.current.size === 0) {
         void run(false);

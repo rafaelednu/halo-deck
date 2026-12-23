@@ -27,7 +27,7 @@ export function WidgetCard({
   const duplicateWidget = useHaloStore((s) => s.duplicateWidget);
   const removeWidget = useHaloStore((s) => s.removeWidget);
   const popOutWidget = useHaloStore((s) => s.popOutWidget);
-  const getSecretValue = useHaloStore((s) => s.getSecretValue);
+  const secretsCache = useHaloStore((s) => s.secretsCache);
   const setSecretValue = useHaloStore((s) => s.setSecretValue);
 
   const definition = getWidgetDefinition(instance.widgetId);
@@ -183,7 +183,7 @@ export function WidgetCard({
             isEditMode={isEditMode}
             isPoppedOut={isPoppedOut}
             updateSettings={(patch) => updateWidgetSettings(instance.instanceId, patch)}
-            getSecret={(key) => getSecretValue(instance.instanceId, key)}
+            getSecret={(key) => secretsCache[`${instance.instanceId}:${key}`] ?? ''}
             setSecret={(key, value) => setSecretValue(instance.instanceId, key, value)}
             openStudio={openStudio}
           />

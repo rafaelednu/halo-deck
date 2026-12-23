@@ -102,7 +102,7 @@ export function WidgetStudio() {
   const applyThemePreset = useHaloStore((s) => s.applyThemePreset);
   const saveCustomPreset = useHaloStore((s) => s.saveCustomPreset);
   const deleteCustomPreset = useHaloStore((s) => s.deleteCustomPreset);
-  const getSecretValue = useHaloStore((s) => s.getSecretValue);
+  const secretsCache = useHaloStore((s) => s.secretsCache);
   const setSecretValue = useHaloStore((s) => s.setSecretValue);
   const importLayoutData = useHaloStore((s) => s.importLayoutData);
 
@@ -1311,8 +1311,8 @@ export function WidgetStudio() {
                     <div className="space-y-3.5">
                       {selectedDefinition.settingsSchema.map((field: SettingsField) => {
                         if (field.secret) {
-                          const secretVal = getSecretValue(selectedWidget.instanceId, field.key);
                           const secretKey = `${selectedWidget.instanceId}:${field.key}`;
+                          const secretVal = secretsCache[secretKey] ?? '';
                           const shown = Boolean(revealedSecrets[secretKey]);
                           return (
                             <div

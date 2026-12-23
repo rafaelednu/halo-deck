@@ -5,6 +5,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-23
+
+### Fixed
+- **Escritura en campos secretos de Widget Studio (`Client ID`, `Client Secret`, tokens):** corregida la suscripción reactiva a `secretsCache` en `WidgetStudio.tsx` y `WidgetCard.tsx`, y actualización síncrona en memoria en `setSecretValue` (`store.ts`) con guardado en disco con *debounce* (150 ms) para evitar pérdida de caracteres al teclear o pegar.
+- **Discord Widget:** añadido *debounce* (500 ms) y longitud mínima antes de intentar reconexión IPC automática mientras se escribe el `Client ID`.
+
 ## [0.8.0] - 2026-12-23
 
 ### Added
