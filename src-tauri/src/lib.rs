@@ -470,6 +470,7 @@ pub fn run() {
             audio::audio_step_volume,
             audio::audio_toggle_mute,
             audio::audio_set_default_device,
+            discord::discord_authorize,
             discord::discord_connect,
             discord::discord_get_state,
             discord::discord_select_guild,

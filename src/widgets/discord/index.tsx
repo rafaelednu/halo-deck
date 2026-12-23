@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  ExternalLink,
   Hash,
   HeadphoneOff,
   Headphones,
@@ -9,6 +11,7 @@ import {
   PhoneOff,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -95,6 +98,7 @@ function DiscordWidget({
   instance,
   resolvedTheme,
   getSecret,
+  setSecret,
   openStudio,
 }: WidgetComponentProps) {
   const showServersSidebar = instance.settings.showServersSidebar !== false;
@@ -106,11 +110,20 @@ function DiscordWidget({
     : 3;
 
   const clientId = getSecret('clientId').trim();
+  const clientSecret = getSecret('clientSecret').trim();
   const accessToken = getSecret('accessToken').trim();
+  const redirectUri =
+    String(instance.settings.redirectUri ?? 'http://127.0.0.1').trim() ||
+    'http://127.0.0.1';
 
   const [discord, setDiscord] = useState<DiscordState | null>(null);
   const [selectedTextChannelId, setSelectedTextChannelId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [showSetup, setShowSetup] = useState(false);
+  const [authFeedback, setAuthFeedback] = useState<{
+    kind: 'info' | 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [draggingVolumes, setDraggingVolumes] = useState<Record<string, number>>({});
   const draggingRef = useRef<Set<string>>(new Set());
 
@@ -287,7 +300,55 @@ function DiscordWidget({
     }
   };
 
+  const handleAuthorize = async () => {
+    if (isTauri && (!clientId || !clientSecret)) {
+      setAuthFeedback({
+        kind: 'error',
+        text: 'Primero pega tu Client ID y Client Secret en Widget Studio → Ajustes.',
+      });
+      openStudio(instance.instanceId);
+      return;
+    }
+
+    setBusyAction('authorize');
+    setAuthFeedback({
+      kind: 'info',
+      text: isTauri
+        ? 'Revisa Discord Desktop y haz clic en "Autorizar" en la ventana emergente...'
+        : 'Simulando autorización OAuth2 en modo vista previa...',
+    });
+
+    try {
+      const result = await platform.discord.authorize(
+        clientId || 'mock-client-id',
+        clientSecret || 'mock-client-secret',
+        redirectUri
+      );
+      if (result.accessToken) {
+        await setSecret('accessToken', result.accessToken);
+      }
+      setDiscord(result.state);
+      setShowSetup(false);
+      setAuthFeedback({
+        kind: 'success',
+        text: 'Autorización completada. Token guardado localmente en secrets.json.',
+      });
+    } catch (err) {
+      setAuthFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo completar la autorización con Discord.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const connected = Boolean(discord?.connected);
+  const needsAuthSetup = isTauri && (!connected || !accessToken);
+  const showingSetupGuide = showSetup || needsAuthSetup;
   const participants = discord?.participants ?? [];
   const selfUser = discord?.selfUser ?? null;
   const selfStatusLabel = !connected
@@ -368,6 +429,20 @@ function DiscordWidget({
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowSetup((prev) => !prev)}
+            className="rounded-md p-1 transition hover:bg-white/10"
+            style={{
+              color: showingSetupGuide ? accent : resolvedTheme.mutedColor,
+              backgroundColor: showingSetupGuide ? hexToRgba(accent, 0.14) : 'transparent',
+            }}
+            title="Guía de configuración y autorización OAuth2"
+            aria-label="Configuración OAuth2 de Discord"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
 
@@ -567,42 +642,158 @@ function DiscordWidget({
             </span>
           </div>
 
-          {!connected && isTauri ? (
+          {showingSetupGuide ? (
             <div
-              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-3 text-center"
-              style={{ borderColor: subtleBorder }}
+              className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-xl border p-2.5 text-left"
+              style={{
+                borderColor: subtleBorder,
+                backgroundColor: 'rgba(255, 255, 255, 0.025)',
+              }}
             >
-              <DiscordBrandIcon className="h-6 w-6 opacity-50" />
-              <p
-                className="max-w-[260px] text-[0.76em] leading-snug"
-                style={{ color: resolvedTheme.mutedColor }}
-              >
-                {discord?.error ||
-                  'Abre Discord Desktop y configura tu Client ID / Access Token en Widget Studio.'}
-              </p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => openStudio(instance.instanceId)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[0.74em] font-semibold transition hover:brightness-110"
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0" style={{ color: accent }} />
+                  <span
+                    className="text-[0.78em] font-semibold"
+                    style={{ color: resolvedTheme.textColor }}
+                  >
+                    Configuración rápida (Discord IPC)
+                  </span>
+                </div>
+                {!needsAuthSetup ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowSetup(false)}
+                    className="rounded-md px-1.5 py-0.5 text-[0.68em] transition hover:bg-white/10"
+                    style={{ color: resolvedTheme.mutedColor }}
+                  >
+                    Volver a voz
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="space-y-1.5 text-[0.72em] leading-snug">
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2 py-1.5">
+                  <div className="min-w-0">
+                    <div className="font-semibold" style={{ color: resolvedTheme.textColor }}>
+                      1. Crea una app en Discord Developer Portal
+                    </div>
+                    <div style={{ color: resolvedTheme.mutedColor }}>
+                      En <strong>OAuth2 → Redirects</strong>, añade{' '}
+                      <code className="rounded bg-white/10 px-1 py-0.5 text-[0.92em]">
+                        {redirectUri}
+                      </code>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void platform.launchTarget(
+                        'https://discord.com/developers/applications'
+                      )
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[0.92em] font-medium transition hover:bg-white/10"
+                    style={{ color: accent }}
+                    title="Abrir Discord Developer Portal"
+                  >
+                    <span>Portal</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                </div>
+
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2 py-1.5">
+                  <div className="min-w-0">
+                    <div className="font-semibold" style={{ color: resolvedTheme.textColor }}>
+                      2. Pega Client ID y Client Secret en Ajustes
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[0.92em]">
+                      <span
+                        className="inline-flex items-center gap-1"
+                        style={{ color: clientId ? '#34D399' : '#F59E0B' }}
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        Client ID {clientId ? 'listo' : 'pendiente'}
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1"
+                        style={{ color: clientSecret ? '#34D399' : '#F59E0B' }}
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        Client Secret {clientSecret ? 'listo' : 'pendiente'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openStudio(instance.instanceId)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[0.92em] font-medium transition hover:bg-white/10"
+                    style={{ color: resolvedTheme.textColor }}
+                  >
+                    <Settings className="h-3 w-3" />
+                    <span>Ajustes</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2 py-1.5">
+                  <div className="min-w-0">
+                    <div className="font-semibold" style={{ color: resolvedTheme.textColor }}>
+                      3. Autoriza con Discord Desktop abierto
+                    </div>
+                    <div style={{ color: resolvedTheme.mutedColor }}>
+                      Obtén el token automáticamente en 1 clic (guardado solo en{' '}
+                      <code>secrets.json</code>).
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleAuthorize()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.94em] font-semibold text-slate-950 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+                    style={{ backgroundColor: accent }}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    <span>
+                      {busyAction === 'authorize'
+                        ? 'Esperando...'
+                        : 'Autorizar con Discord'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {authFeedback ? (
+                <div
+                  className="rounded-lg border px-2 py-1.5 text-[0.72em] leading-snug"
                   style={{
-                    backgroundColor: hexToRgba(accent, 0.2),
-                    color: accent,
+                    borderColor:
+                      authFeedback.kind === 'error'
+                        ? 'rgba(244, 63, 94, 0.4)'
+                        : authFeedback.kind === 'success'
+                        ? 'rgba(52, 211, 153, 0.4)'
+                        : hexToRgba(accent, 0.35),
+                    backgroundColor:
+                      authFeedback.kind === 'error'
+                        ? 'rgba(244, 63, 94, 0.12)'
+                        : authFeedback.kind === 'success'
+                        ? 'rgba(52, 211, 153, 0.12)'
+                        : hexToRgba(accent, 0.12),
+                    color:
+                      authFeedback.kind === 'error'
+                        ? '#FDA4AF'
+                        : authFeedback.kind === 'success'
+                        ? '#6EE7B7'
+                        : resolvedTheme.textColor,
                   }}
                 >
-                  <KeyRound className="h-3 w-3" />
-                  Configurar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void syncDiscord(true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[0.74em] font-medium transition hover:bg-white/10"
-                  style={{ color: resolvedTheme.textColor }}
+                  {authFeedback.text}
+                </div>
+              ) : discord?.error ? (
+                <div
+                  className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1.5 text-[0.7em] leading-snug text-amber-200"
                 >
-                  <RefreshCw className="h-3 w-3" />
-                  Conectar
-                </button>
-              </div>
+                  {discord.error}
+                </div>
+              ) : null}
             </div>
           ) : participants.length === 0 ? (
             <div
@@ -929,17 +1120,36 @@ const discordDefinition: WidgetDefinition = {
       secret: true,
       placeholder: 'Ej. 1234567890123456789',
       description:
-        'ID de tu aplicación en Discord Developer Portal. Guardado solo localmente en secrets.json.',
+        'ID de tu aplicación en Discord Developer Portal (OAuth2 → Client Information). Guardado solo en secrets.json.',
     },
     {
-      key: 'accessToken',
-      label: 'OAuth2 Access Token (scope rpc)',
+      key: 'clientSecret',
+      label: 'Discord Client Secret (OAuth2)',
       type: 'text',
       defaultValue: '',
       secret: true,
-      placeholder: 'Token OAuth2 local...',
+      placeholder: 'Reset Secret en Discord Developer Portal → OAuth2',
       description:
-        'Necesario para leer canales, participantes y controlar voz vía RPC local. Nunca se exporta.',
+        'Necesario para el botón "Autorizar con Discord" (1 clic). Se guarda cifrado/aislado solo en secrets.json.',
+    },
+    {
+      key: 'redirectUri',
+      label: 'Redirect URI OAuth2',
+      type: 'url',
+      defaultValue: 'http://127.0.0.1',
+      placeholder: 'http://127.0.0.1',
+      description:
+        'Debe coincidir exactamente con la URL añadida en Discord Developer Portal → OAuth2 → Redirects.',
+    },
+    {
+      key: 'accessToken',
+      label: 'OAuth2 Access Token (auto-generado)',
+      type: 'text',
+      defaultValue: '',
+      secret: true,
+      placeholder: 'Se completa automáticamente al pulsar "Autorizar con Discord"',
+      description:
+        'Token local con scopes rpc, rpc.voice.read y rpc.voice.write. Nunca se exporta en layouts.',
     },
     {
       key: 'showServersSidebar',

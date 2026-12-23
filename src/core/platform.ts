@@ -1,6 +1,7 @@
 import type {
   AudioState,
   DesktopBounds,
+  DiscordAuthorizeResult,
   DiscordChannel,
   DiscordGuild,
   DiscordState,
@@ -847,6 +848,30 @@ export const platform = {
   },
 
   discord: {
+    async authorize(
+      clientId: string,
+      clientSecret: string,
+      redirectUri = 'http://127.0.0.1'
+    ): Promise<DiscordAuthorizeResult> {
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke<DiscordAuthorizeResult>('discord_authorize', {
+          clientId,
+          clientSecret,
+          redirectUri: redirectUri || null,
+        });
+      }
+      mockDiscordState = {
+        ...mockDiscordState,
+        connected: true,
+        error: null,
+        latencyMs: 22,
+      };
+      return {
+        accessToken: 'mock-discord-oauth2-token',
+        state: cloneMockDiscordState(),
+      };
+    },
     async connect(clientId: string, accessToken?: string): Promise<DiscordState> {
       if (isTauri) {
         const { invoke } = await import('@tauri-apps/api/core');

@@ -5,6 +5,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
+### Added
+- **Autorización OAuth2 en 1 clic para el widget Discord (`discord_authorize`):** nuevo comando nativo Rust en `src-tauri/src/discord.rs` que lanza el diálogo nativo `AUTHORIZE` de Discord Desktop por IPC local (`scopes: rpc, rpc.voice.read, rpc.voice.write`), intercambia el código por `access_token` vía HTTPS TLS estricto contra `https://discord.com/api/oauth2/token`, autentica la sesión IPC y guarda el token automáticamente en `secrets.json` (nunca en `state.json` ni `.halolayout`).
+- **Guía interactiva de configuración (3 pasos) en el widget Discord:** acceso directo al Discord Developer Portal, verificación visual de `Client ID` y `Client Secret` configurados en `secrets.json`, campo `Redirect URI OAuth2` (`http://127.0.0.1`) y botón **"Autorizar con Discord"** con soporte de vista previa en navegador.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

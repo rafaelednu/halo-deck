@@ -63,6 +63,29 @@ pub struct DiscordState {
     pub self_user: Option<DiscordSelfUser>,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscordAuthorizeResult {
+    pub access_token: String,
+    pub state: DiscordState,
+}
+
+fn url_encode_form(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            b' ' => out.push('+'),
+            _ => {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    out
+}
+
 impl DiscordState {
     pub fn disconnected(error: Option<String>) -> Self {
         Self {
@@ -230,6 +253,16 @@ mod ipc_impl {
             args: Option<Value>,
             evt: Option<&str>,
         ) -> Result<Value, String> {
+            self.send_cmd_max_frames(cmd, args, evt, 24)
+        }
+
+        fn send_cmd_max_frames(
+            &mut self,
+            cmd: &str,
+            args: Option<Value>,
+            evt: Option<&str>,
+            max_frames: usize,
+        ) -> Result<Value, String> {
             let nonce = self.next_nonce();
             let mut payload = json!({
                 "cmd": cmd,
@@ -243,7 +276,7 @@ mod ipc_impl {
             }
             self.write_frame(OP_FRAME, &payload)?;
 
-            for _ in 0..24 {
+            for _ in 0..max_frames {
                 let (op, frame) = self.read_frame()?;
                 if op == OP_PING {
                     let _ = self.write_frame(OP_PONG, &frame);
@@ -270,6 +303,70 @@ mod ipc_impl {
                 self.process_dispatch_event(&frame);
             }
             Err(format!("Tiempo de espera agotado esperando respuesta RPC de {cmd}."))
+        }
+
+        pub fn authorize_code(client_id: &str) -> Result<String, String> {
+            let clean_client = client_id.trim();
+            if clean_client.is_empty() {
+                return Err(
+                    "Ingresa primero tu Discord Client ID en Ajustes de Widget Studio."
+                        .to_string(),
+                );
+            }
+            let pipe = Self::open_pipe()?;
+            let mut conn = Self {
+                pipe,
+                nonce_counter: 0,
+                authenticated: false,
+                client_id: clean_client.to_string(),
+                selected_guild_id: None,
+                subscribed_voice_channel_id: None,
+                speaking_users: HashSet::new(),
+                self_user_id: None,
+                self_username: None,
+                self_display_name: None,
+                self_avatar_url: None,
+            };
+
+            conn.write_frame(
+                OP_HANDSHAKE,
+                &json!({
+                    "v": 1,
+                    "client_id": clean_client
+                }),
+            )?;
+
+            let (op, ready) = conn.read_frame()?;
+            if op == OP_CLOSE {
+                let msg = ready
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Handshake rechazado por Discord (verifica el Client ID).");
+                return Err(msg.to_string());
+            }
+
+            let resp = conn.send_cmd_max_frames(
+                "AUTHORIZE",
+                Some(json!({
+                    "client_id": clean_client,
+                    "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"]
+                })),
+                None,
+                120,
+            )?;
+
+            let code = resp
+                .get("data")
+                .and_then(|d| d.get("code"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    "Discord no devolvió código de autorización. Acepta el diálogo en Discord Desktop."
+                        .to_string()
+                })?;
+
+            Ok(code.to_string())
         }
 
         pub fn connect(client_id: &str, access_token: Option<&str>) -> Result<Self, String> {
@@ -737,6 +834,10 @@ mod ipc_impl {
         pub fn client_id(&self) -> &str {
             &self.client_id
         }
+
+        pub fn is_authenticated(&self) -> bool {
+            self.authenticated
+        }
     }
 }
 
@@ -747,6 +848,9 @@ mod ipc_impl {
     pub struct IpcConnection;
 
     impl IpcConnection {
+        pub fn authorize_code(_client_id: &str) -> Result<String, String> {
+            Err("Discord Local IPC solo está disponible en Windows.".to_string())
+        }
         pub fn connect(_client_id: &str, _access_token: Option<&str>) -> Result<Self, String> {
             Err("Discord Local IPC solo está disponible en Windows.".to_string())
         }
@@ -771,6 +875,9 @@ mod ipc_impl {
         pub fn client_id(&self) -> &str {
             ""
         }
+        pub fn is_authenticated(&self) -> bool {
+            false
+        }
     }
 }
 
@@ -791,8 +898,13 @@ impl DiscordManager {
             Ok(g) => g,
             Err(_) => return DiscordState::disconnected(Some("Error interno de bloqueo IPC.".into())),
         };
+        let wants_auth = access_token
+            .map(|t| !t.trim().is_empty())
+            .unwrap_or(false);
         if let Some(existing) = guard.as_mut() {
-            if existing.client_id() == client_id.trim() {
+            if existing.client_id() == client_id.trim()
+                && (!wants_auth || existing.is_authenticated())
+            {
                 if let Ok(state) = existing.fetch_state(None) {
                     return state;
                 }
@@ -814,6 +926,13 @@ impl DiscordManager {
                 DiscordState::disconnected(Some(err))
             }
         }
+    }
+
+    fn reconnect_sync(&self, client_id: &str, access_token: Option<&str>) -> DiscordState {
+        if let Ok(mut guard) = self.conn.lock() {
+            *guard = None;
+        }
+        self.connect_sync(client_id, access_token)
     }
 
     fn with_conn<F>(&self, f: F) -> DiscordState
@@ -852,6 +971,99 @@ impl DiscordManager {
         }
         DiscordState::disconnected(None)
     }
+}
+
+#[tauri::command]
+pub async fn discord_authorize(
+    state: tauri::State<'_, DiscordManager>,
+    client_id: String,
+    client_secret: String,
+    redirect_uri: Option<String>,
+) -> Result<DiscordAuthorizeResult, String> {
+    let clean_client = client_id.trim().to_string();
+    let clean_secret = client_secret.trim().to_string();
+    if clean_client.is_empty() {
+        return Err("Falta tu Discord Client ID. Configúralo en Ajustes de Widget Studio.".to_string());
+    }
+    if clean_secret.is_empty() {
+        return Err("Falta tu Discord Client Secret. Cópialo desde OAuth2 en Discord Developer Portal y pégalo en Ajustes.".to_string());
+    }
+    let clean_redirect = redirect_uri
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("http://127.0.0.1")
+        .to_string();
+
+    // 1. Trigger native Discord Desktop OAuth2 prompt over local IPC pipe
+    let client_for_ipc = clean_client.clone();
+    let code = tauri::async_runtime::spawn_blocking(move || {
+        ipc_impl::IpcConnection::authorize_code(&client_for_ipc)
+    })
+    .await
+    .map_err(|e| format!("discord_authorize IPC task error: {e}"))??;
+
+    // 2. Exchange authorization code for access_token via strict HTTPS TLS
+    let body = format!(
+        "grant_type=authorization_code&client_id={}&client_secret={}&code={}&redirect_uri={}",
+        url_encode_form(&clean_client),
+        url_encode_form(&clean_secret),
+        url_encode_form(&code),
+        url_encode_form(&clean_redirect),
+    );
+
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("Error inicializando cliente HTTP: {e}"))?;
+
+    let resp = http
+        .post("https://discord.com/api/oauth2/token")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| format!("Error conectando con discord.com/api/oauth2/token: {e}"))?;
+
+    let status = resp.status();
+    let payload: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Respuesta inválida desde Discord OAuth2 (HTTP {status}): {e}"))?;
+
+    if !status.is_success() {
+        let detail = payload
+            .get("error_description")
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| payload.get("error").and_then(serde_json::Value::as_str))
+            .or_else(|| payload.get("message").and_then(serde_json::Value::as_str))
+            .unwrap_or("Error de autenticación OAuth2");
+        return Err(format!(
+            "Discord rechazó el intercambio de token ({detail}). Verifica Client Secret y que el Redirect URI '{clean_redirect}' esté añadido en Discord Developer Portal -> OAuth2 -> Redirects."
+        ));
+    }
+
+    let access_token = payload
+        .get("access_token")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Discord OAuth2 no devolvió access_token.".to_string())?
+        .to_string();
+
+    // 3. Reconnect and authenticate local IPC with the new access_token
+    let manager = state.inner().clone();
+    let token_for_ipc = access_token.clone();
+    let discord_state = tauri::async_runtime::spawn_blocking(move || {
+        manager.reconnect_sync(&clean_client, Some(&token_for_ipc))
+    })
+    .await
+    .map_err(|e| format!("discord_authorize connect task error: {e}"))?;
+
+    Ok(DiscordAuthorizeResult {
+        access_token,
+        state: discord_state,
+    })
 }
 
 #[tauri::command]

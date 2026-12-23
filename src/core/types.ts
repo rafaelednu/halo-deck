@@ -281,6 +281,11 @@ export interface DiscordState {
   selfUser: DiscordSelfUser | null;
 }
 
+export interface DiscordAuthorizeResult {
+  accessToken: string;
+  state: DiscordState;
+}
+
 export interface LolPlayerItem {
   itemID: number;
   displayName: string;
